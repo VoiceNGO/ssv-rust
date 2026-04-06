@@ -21,11 +21,16 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     };
     let field_defs = parse_header(header, delimiters[0])?;
 
+    let primary = delimiters[0];
     let mut rows: Vec<T> = Vec::new();
 
     for (line_idx, line) in data_lines {
-        let raw_fields: Vec<&str> = split_on(line, delimiters[0]);
-        let raw_fields = strip_trailing_empty(&raw_fields);
+        if is_markdown_separator(line, primary) {
+            continue;
+        }
+        let raw_fields_owned: Vec<&str> = split_on(line, delimiters[0]);
+        let raw_fields_owned = strip_outer_empty(&raw_fields_owned);
+        let raw_fields = &raw_fields_owned[..];
 
         let n_header = field_defs.len();
         let n_fields = raw_fields.len();
@@ -136,13 +141,27 @@ fn try_parse_delimiter_comment(line: &str) -> Result<Option<Vec<char>>, Error> {
     Ok(Some(chars))
 }
 
-fn strip_trailing_empty<'a>(fields: &'a [&'a str]) -> &'a [&'a str] {
-    let mut end = fields.len();
-    while end > 0 && fields[end - 1].trim().is_empty() {
-        end -= 1;
+/// Strip both leading and trailing empty (whitespace-only) fields.
+fn strip_outer_empty<'a>(fields: &[&'a str]) -> Vec<&'a str> {
+    let start = fields.iter().position(|s| !s.trim().is_empty());
+    let end = fields.iter().rposition(|s| !s.trim().is_empty());
+    match (start, end) {
+        (Some(s), Some(e)) => fields[s..=e].to_vec(),
+        _ => Vec::new(),
     }
-    &fields[..end]
 }
+
+/// Returns true if a line consists solely of the primary delimiter, whitespace,
+/// and `-` characters AND contains at least one `-` — i.e. a markdown table
+/// separator row like `| --- | --- |`.
+fn is_markdown_separator(line: &str, primary_delimiter: char) -> bool {
+    !line.is_empty()
+        && line.contains('-')
+        && line
+            .chars()
+            .all(|c| c == primary_delimiter || c == '-' || c == ' ' || c == '\t')
+}
+
 
 pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
     let (delimiters, header_line, _) = split_header_and_data(src)?;

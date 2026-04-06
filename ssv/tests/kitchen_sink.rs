@@ -532,3 +532,58 @@ a:uint | b:uint8 | c:uint16 | d:uint64 | e:uint128
     let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap();
     assert_eq!(rows[0], ExtendedUInts { a: 0, b: 0, c: 0, d: 0, e: 0 });
 }
+
+// ── Markdown table support ────────────────────────────────────────────────────
+
+#[test]
+fn markdown_separator_line_is_skipped() {
+    // The `| --- | --- |` separator row must be silently ignored.
+    let src = "
+| name:string | age:int | score:float | active:bool |
+| ----------- | ------- | ----------- | ----------- |
+| Alice        | 30      | 9.5         | true        |
+| Bob          | 25      | 7.0         | false       |
+";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[1].name, "Bob");
+}
+
+#[test]
+fn markdown_separator_various_dash_widths() {
+    // Separator lines with varying numbers of dashes are all skipped.
+    let src = "
+| name:string | age:int |
+|---|---|
+| Charlie | 40 |
+";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NameAge {
+        name: String,
+        age: i32,
+    }
+    let (rows, _): (Vec<NameAge>, _) = from_str(src).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Charlie");
+    assert_eq!(rows[0].age, 40);
+}
+
+#[test]
+fn markdown_separator_no_surrounding_pipes() {
+    // A separator that is just dashes (no pipes) is also ignored since
+    // it consists only of whitespace and '-'.
+    let src = "
+name:string | age:int
+----------- | -------
+Diana       | 22
+";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NameAge2 {
+        name: String,
+        age: i32,
+    }
+    let (rows, _): (Vec<NameAge2>, _) = from_str(src).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Diana");
+}

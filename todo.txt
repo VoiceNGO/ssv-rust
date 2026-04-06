@@ -67,7 +67,7 @@ PARSER COMMENTS (#! syntax)
 
 MARKDOWN TABLE SUPPORT
 ----------------------
-[ ] Ignore separator lines (lines containing only primary delimiter, whitespace, '-')
+[x] Ignore separator lines (lines containing only primary delimiter, whitespace, '-')
     currently NOT implemented; needed for markdown-formatted SSV
 
 API / MISC
