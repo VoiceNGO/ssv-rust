@@ -71,6 +71,12 @@ fn type_to_str(ty: &FieldType) -> String {
             let inner = elems.iter().map(type_to_str).collect::<Vec<_>>().join(", ");
             format!("[{}]", inner)
         }
+        FieldType::Ranged(base_ty, min_str, max_str) => {
+            let base = type_to_str(base_ty);
+            let lo = min_str.as_deref().unwrap_or("");
+            let hi = max_str.as_deref().unwrap_or("");
+            format!("{}({}..{})", base, lo, hi)
+        }
     }
 }
 

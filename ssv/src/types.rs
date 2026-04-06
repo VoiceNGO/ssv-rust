@@ -23,6 +23,10 @@ pub enum FieldType {
     Bool,
     List(Box<FieldType>),
     Tuple(Vec<FieldType>),
+    /// A numeric type with an optional inclusive min/max range.
+    /// The inner `FieldType` must be a numeric primitive.
+    /// Bounds are stored as raw strings and parsed at coerce time.
+    Ranged(Box<FieldType>, Option<String>, Option<String>),
 }
 
 /// A fully-parsed value produced by the parser.
@@ -224,6 +228,77 @@ impl Value {
     }
 }
 
+/// Validate that range bound strings are parseable for the given numeric base type.
+/// Returns an error if a bound cannot be parsed.
+fn validate_range_bounds(
+    base_ty: &FieldType,
+    min_str: Option<&str>,
+    max_str: Option<&str>,
+    src: &str,
+) -> Result<(), Error> {
+    macro_rules! check {
+        ($bound:expr, $parse_ty:ty) => {
+            if let Some(s) = $bound {
+                s.parse::<$parse_ty>().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?} in {:?}", s, src))
+                })?;
+            }
+        };
+    }
+    match base_ty {
+        FieldType::Int8 => {
+            check!(min_str, i8);
+            check!(max_str, i8);
+        }
+        FieldType::Int16 => {
+            check!(min_str, i16);
+            check!(max_str, i16);
+        }
+        FieldType::Int32 => {
+            check!(min_str, i32);
+            check!(max_str, i32);
+        }
+        FieldType::Int64 => {
+            check!(min_str, i64);
+            check!(max_str, i64);
+        }
+        FieldType::Int128 => {
+            check!(min_str, i128);
+            check!(max_str, i128);
+        }
+        FieldType::UInt => {
+            check!(min_str, usize);
+            check!(max_str, usize);
+        }
+        FieldType::UInt8 => {
+            check!(min_str, u8);
+            check!(max_str, u8);
+        }
+        FieldType::UInt16 => {
+            check!(min_str, u16);
+            check!(max_str, u16);
+        }
+        FieldType::UInt64 => {
+            check!(min_str, u64);
+            check!(max_str, u64);
+        }
+        FieldType::UInt128 => {
+            check!(min_str, u128);
+            check!(max_str, u128);
+        }
+        FieldType::Float32 => {
+            check!(min_str, f32);
+            check!(max_str, f32);
+        }
+        FieldType::Float64 => {
+            check!(min_str, f64);
+            check!(max_str, f64);
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Parse a type expression from the header. Handles:
 ///   string, int, float, bool
 ///   string[], int[], ...
@@ -328,6 +403,43 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         }
     }
 
+    // Numeric range: int8(-100..100), uint8(0..100), float(0.0..1.0), etc.
+    if let Some(paren) = s.find('(') {
+        if s.ends_with(')') && !s.starts_with("string") {
+            let base_str = &s[..paren];
+            let range_inner = &s[paren + 1..s.len() - 1];
+            let is_numeric = matches!(
+                base_str,
+                "int8" | "int16" | "int" | "int32" | "int64" | "int128"
+                    | "uint" | "uint8" | "uint16" | "uint64" | "uint128"
+                    | "float" | "float32" | "float64"
+            );
+            if is_numeric {
+                if let Some((lo, hi)) = range_inner.split_once("..") {
+                    let min_str = if lo.is_empty() {
+                        None
+                    } else {
+                        Some(lo.to_string())
+                    };
+                    let max_str = if hi.is_empty() {
+                        None
+                    } else {
+                        Some(hi.to_string())
+                    };
+                    // Validate that bounds parse as numbers (fail early at header parse time)
+                    let base_ty = parse_type_inner(base_str)?;
+                    validate_range_bounds(&base_ty, min_str.as_deref(), max_str.as_deref(), s)?;
+                    return Ok(FieldType::Ranged(Box::new(base_ty), min_str, max_str));
+                } else {
+                    return Err(Error::InvalidHeader(format!(
+                        "numeric range {:?} missing '..': expected 'type(min..max)'",
+                        s
+                    )));
+                }
+            }
+        }
+    }
+
     match s {
         "string" => Ok(FieldType::String),
         "int8" => Ok(FieldType::Int8),
@@ -382,6 +494,24 @@ pub fn coerce(
     delimiters: &[char],
     depth: usize,
 ) -> Result<Value, Error> {
+    // Ranged types are handled before the empty-field short-circuit so that
+    // the zero value of the base type is still validated against the range.
+    if let FieldType::Ranged(base_ty, min_str, max_str) = ty {
+        let value = if raw.trim().is_empty() {
+            zero_value(base_ty)
+        } else {
+            coerce(raw, field_name, base_ty, delimiters, depth)?
+        };
+        check_numeric_range(
+            &value,
+            min_str.as_deref(),
+            max_str.as_deref(),
+            field_name,
+            raw.trim(),
+        )?;
+        return Ok(value);
+    }
+
     // Use trim only for the early-exit empty check. Primitives receive `raw`
     // directly so that unescape can handle structural trimming itself (needed
     // to correctly preserve `\ ` and `\t` at value boundaries).
@@ -601,7 +731,181 @@ pub fn coerce(
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Tuple)
         }
+        // Ranged is handled at the top of `coerce` before this match is reached.
+        FieldType::Ranged(..) => unreachable!("Ranged handled above"),
     }
+}
+
+fn check_numeric_range(
+    value: &Value,
+    min_str: Option<&str>,
+    max_str: Option<&str>,
+    field_name: &str,
+    raw: &str,
+) -> Result<(), Error> {
+    macro_rules! check_signed {
+        ($v:expr, $ty:ty, $type_name:expr) => {{
+            let v: i128 = $v as i128;
+            if let Some(s) = min_str {
+                let min: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v < (min as i128) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+            if let Some(s) = max_str {
+                let max: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v > (max as i128) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+        }};
+    }
+    macro_rules! check_unsigned {
+        ($v:expr, $ty:ty, $type_name:expr) => {{
+            let v: u128 = $v as u128;
+            if let Some(s) = min_str {
+                let min: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v < (min as u128) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+            if let Some(s) = max_str {
+                let max: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v > (max as u128) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+        }};
+    }
+    macro_rules! check_float {
+        ($v:expr, $ty:ty, $type_name:expr) => {{
+            let v: f64 = $v as f64;
+            if let Some(s) = min_str {
+                let min: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v < (min as f64) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+            if let Some(s) = max_str {
+                let max: $ty = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if v > (max as f64) {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("{} in range [{}, {}]", $type_name,
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+        }};
+    }
+    match value {
+        Value::Int8(v) => check_signed!(*v, i8, "int8"),
+        Value::Int16(v) => check_signed!(*v, i16, "int16"),
+        Value::Int32(v) => check_signed!(*v, i32, "int"),
+        Value::Int64(v) => check_signed!(*v, i64, "int64"),
+        Value::Int128(v) => {
+            if let Some(s) = min_str {
+                let min: i128 = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if *v < min {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("int128 in range [{}, {}]",
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+            if let Some(s) = max_str {
+                let max: i128 = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if *v > max {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("int128 in range [{}, {}]",
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+        }
+        Value::UInt(v) => check_unsigned!(*v, usize, "uint"),
+        Value::UInt8(v) => check_unsigned!(*v, u8, "uint8"),
+        Value::UInt16(v) => check_unsigned!(*v, u16, "uint16"),
+        Value::UInt64(v) => check_unsigned!(*v, u64, "uint64"),
+        Value::UInt128(v) => {
+            if let Some(s) = min_str {
+                let min: u128 = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if *v < min {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("uint128 in range [{}, {}]",
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+            if let Some(s) = max_str {
+                let max: u128 = s.parse().map_err(|_| {
+                    Error::InvalidHeader(format!("invalid range bound {:?}", s))
+                })?;
+                if *v > max {
+                    return Err(Error::ConversionError {
+                        field: field_name.to_string(),
+                        value: raw.to_string(),
+                        expected: format!("uint128 in range [{}, {}]",
+                            min_str.unwrap_or(""), max_str.unwrap_or("")),
+                    });
+                }
+            }
+        }
+        Value::Float32(v) => check_float!(*v, f32, "float"),
+        Value::Float64(v) => check_float!(*v, f64, "float64"),
+        _ => {}
+    }
+    Ok(())
 }
 
 fn zero_value(ty: &FieldType) -> Value {
@@ -623,6 +927,7 @@ fn zero_value(ty: &FieldType) -> Value {
         FieldType::Bool => Value::Bool(false),
         FieldType::List(_) => Value::List(vec![]),
         FieldType::Tuple(types) => Value::Tuple(types.iter().map(zero_value).collect()),
+        FieldType::Ranged(base_ty, ..) => zero_value(base_ty),
     }
 }
 

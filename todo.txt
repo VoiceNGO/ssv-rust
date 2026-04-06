@@ -28,7 +28,7 @@ TYPES
 [x] string(N)       — exactly N characters
 [x] string(N..M)    — bounded length (N and M both optional; covers ..M, N.., N..M)
 [ ] string[A,B,C]   — enum (only allows listed values)
-[ ] Numeric ranges: type(min..max), e.g. uint8(0..100)
+[x] Numeric ranges: type(min..max), e.g. uint8(0..100)
 [x] bool: accept 0 / 1 in addition to true / false
 
 NUMERIC FORMATS

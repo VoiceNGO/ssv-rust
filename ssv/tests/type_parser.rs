@@ -1,5 +1,6 @@
 /// Edge-case tests for the type-expression parser.
 use ssv::types::{FieldType, parse_type};
+use ssv::{from_str, Error, FromRow, ToRow};
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -239,4 +240,151 @@ fn string_bounded_garbage() {
     err("string(abc)");
     err("string(1..z)");
     err("string(x..5)");
+}
+
+// ── Numeric ranges ────────────────────────────────────────────────────────────
+
+#[test]
+fn numeric_range_parse_int() {
+    assert_eq!(
+        ok("int(0..100)"),
+        FieldType::Ranged(
+            Box::new(FieldType::Int32),
+            Some("0".into()),
+            Some("100".into())
+        )
+    );
+}
+
+#[test]
+fn numeric_range_parse_uint8() {
+    assert_eq!(
+        ok("uint8(0..255)"),
+        FieldType::Ranged(
+            Box::new(FieldType::UInt8),
+            Some("0".into()),
+            Some("255".into())
+        )
+    );
+}
+
+#[test]
+fn numeric_range_parse_min_only() {
+    assert_eq!(
+        ok("int(18..)"),
+        FieldType::Ranged(Box::new(FieldType::Int32), Some("18".into()), None)
+    );
+}
+
+#[test]
+fn numeric_range_parse_max_only() {
+    assert_eq!(
+        ok("int(..100)"),
+        FieldType::Ranged(Box::new(FieldType::Int32), None, Some("100".into()))
+    );
+}
+
+#[test]
+fn numeric_range_parse_float() {
+    assert_eq!(
+        ok("float(0.0..1.0)"),
+        FieldType::Ranged(
+            Box::new(FieldType::Float32),
+            Some("0.0".into()),
+            Some("1.0".into())
+        )
+    );
+}
+
+#[test]
+fn numeric_range_parse_negative() {
+    assert_eq!(
+        ok("int(-100..100)"),
+        FieldType::Ranged(
+            Box::new(FieldType::Int32),
+            Some("-100".into()),
+            Some("100".into())
+        )
+    );
+}
+
+#[test]
+fn numeric_range_invalid_bound() {
+    err("uint8(abc..100)");
+    err("int(0..xyz)");
+    err("uint8(0..300)"); // 300 overflows u8
+}
+
+#[test]
+fn numeric_range_missing_dotdot() {
+    err("int(0-100)");
+    err("uint8(50)");
+}
+
+// ── Integration structs for range tests ──────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct IntRow {
+    n: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct NameAndInt {
+    name: String,
+    n: i32,
+}
+
+#[test]
+fn numeric_range_value_in_range() {
+    let src = "n:int(0..100)\n42\n";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].n, 42);
+}
+
+#[test]
+fn numeric_range_value_below_min() {
+    let src = "n:int(18..)\n10\n";
+    let result: Result<(Vec<IntRow>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn numeric_range_value_above_max() {
+    let src = "n:int(0..100)\n150\n";
+    let result: Result<(Vec<IntRow>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn numeric_range_boundary_values_inclusive() {
+    let src = "n:int(0..10)\n0\n10\n";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].n, 0);
+    assert_eq!(rows[1].n, 10);
+}
+
+#[test]
+fn numeric_range_empty_field_zero_out_of_range() {
+    // Row has no value for `n`; zero default (0) is below min 18 → error.
+    // Use two columns so the data row is non-empty (not skipped as blank line).
+    let src = "name:string | n:int(18..)\nalice\n";
+    let result: Result<(Vec<NameAndInt>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn numeric_range_empty_field_zero_in_range() {
+    // Row has no value for `n`; zero default (0) is within range 0..100 → ok.
+    let src = "name:string | n:int(0..100)\nalice\n";
+    let (rows, _): (Vec<NameAndInt>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].n, 0);
+}
+
+#[test]
+fn numeric_range_negative_bounds() {
+    let src = "n:int(-100..100)\n-50\n0\n50\n";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].n, -50);
+    assert_eq!(rows[1].n, 0);
+    assert_eq!(rows[2].n, 50);
 }
