@@ -1,0 +1,92 @@
+use crate::{
+    config::Config,
+    escape::escape_value,
+    traits::ToRow,
+    types::{FieldType, Value},
+};
+
+/// Serialize a `(Vec<T>, Config)` pair to an SSV string.
+/// Writes a `# DELIMITERS` line first, then the header, then one row per line.
+pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
+    let delimiters = &config.delimiters;
+    let col_sep = format!(" {} ", delimiters[0]);
+
+    // # DELIMITERS line
+    let delim_line: String = delimiters
+        .iter()
+        .map(|c| c.to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut out = format!("# DELIMITERS {}\n", delim_line);
+
+    // Header line
+    let header_defs = T::ssv_header();
+    let header_line: String = header_defs
+        .iter()
+        .map(|(name, ty)| format!("{}:{}", name, type_to_str(ty)))
+        .collect::<Vec<_>>()
+        .join(&col_sep);
+    out.push_str(&header_line);
+    out.push('\n');
+
+    // Data rows; depth=1 because delimiters[0] is used for columns here
+    for row in rows {
+        let values = row.to_row();
+        let field_strs: Vec<String> = values
+            .iter()
+            .map(|v| value_to_str(v, delimiters, 1))
+            .collect();
+        out.push_str(&field_strs.join(&col_sep));
+        out.push('\n');
+    }
+
+    out
+}
+
+fn type_to_str(ty: &FieldType) -> String {
+    match ty {
+        FieldType::String       => "string".into(),
+        FieldType::Int          => "int".into(),
+        FieldType::Float        => "float".into(),
+        FieldType::Bool         => "bool".into(),
+        FieldType::List(inner)  => format!("{}[]", type_to_str(inner)),
+        FieldType::Tuple(elems) => {
+            let inner = elems.iter().map(type_to_str).collect::<Vec<_>>().join(", ");
+            format!("[{}]", inner)
+        }
+    }
+}
+
+/// Serialize a value. `depth` mirrors the coerce depth: `delimiters[depth]`
+/// is the separator to use for List/Tuple elements at this level.
+fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
+    match v {
+        Value::String(s) => escape_value(s, delimiters),
+        Value::Int(n)    => n.to_string(),
+        Value::Float(f)  => format_float(*f),
+        Value::Bool(b)   => if *b { "true".into() } else { "false".into() },
+        Value::List(items) => {
+            let sep = delimiters[depth].to_string();
+            items.iter()
+                .map(|item| value_to_str(item, delimiters, depth + 1))
+                .collect::<Vec<_>>()
+                .join(&sep)
+        }
+        Value::Tuple(items) => {
+            let sep = delimiters[depth].to_string();
+            items.iter()
+                .map(|item| value_to_str(item, delimiters, depth + 1))
+                .collect::<Vec<_>>()
+                .join(&sep)
+        }
+    }
+}
+
+fn format_float(f: f64) -> String {
+    let s = format!("{}", f);
+    if s.contains('.') || s.contains('e') || s.contains('E') {
+        s
+    } else {
+        format!("{}.0", s)
+    }
+}

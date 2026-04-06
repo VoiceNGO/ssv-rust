@@ -1,0 +1,340 @@
+use ssv::{from_str, to_string, Config, Error, FromRow, ToRow};
+
+// ── Test structs ──────────────────────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct Person {
+    name:   String,
+    age:    i64,
+    score:  f64,
+    active: bool,
+}
+
+// Default delimiters: ['|', ';']
+// '|' separates columns, ';' separates list/tuple elements within a column.
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithLists {
+    label:  String,
+    counts: Vec<i64>,
+    flags:  Vec<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple {
+    label: String,
+    coord: (i64, i64),
+}
+
+// ── Round-trip helpers ────────────────────────────────────────────────────────
+
+fn round_trip<T>(rows: Vec<T>) -> Vec<T>
+where
+    T: ssv::FromRow + ssv::ToRow + std::fmt::Debug + PartialEq,
+{
+    let pair = (rows, Config::default());
+    let s = to_string(&pair).expect("serialize failed");
+    let (parsed, _) = from_str::<T>(&s).expect("parse failed");
+    parsed
+}
+
+// ── Basic parse ───────────────────────────────────────────────────────────────
+
+#[test]
+fn parse_basic() {
+    let src = "
+# this is a comment
+name:string | age:int | score:float | active:bool
+Alice        | 30      | 9.5         | true
+Bob          | 25      | 7.0         | false
+";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0], Person { name: "Alice".into(), age: 30, score: 9.5, active: true });
+    assert_eq!(rows[1], Person { name: "Bob".into(),   age: 25, score: 7.0, active: false });
+}
+
+// ── Comments and blank lines are skipped ─────────────────────────────────────
+
+#[test]
+fn comments_and_blanks() {
+    let src = "
+# header comment
+
+name:string | age:int | score:float | active:bool
+
+# mid-document comment
+Charlie | 40 | 5.5 | true
+
+";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Charlie");
+}
+
+// ── Escape sequences ──────────────────────────────────────────────────────────
+
+#[test]
+fn escape_column_delimiter_in_value() {
+    let src = r"name:string | age:int | score:float | active:bool
+pipe\|name | 1 | 1.0 | false";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "pipe|name");
+}
+
+#[test]
+fn escape_list_delimiter_in_string_value() {
+    // ';' is delimiters[1]; it must be escaped to appear in a plain string field
+    let src = "name:string | age:int | score:float | active:bool\nhello\\;world | 1 | 1.0 | false";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "hello;world");
+}
+
+#[test]
+fn unescaped_list_delimiter_in_string_throws() {
+    // ';' unescaped in a plain string field is ambiguous — throw
+    let src = "name:string | age:int | score:float | active:bool\nhello;world | 1 | 1.0 | false";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::UnescapedDelimiter { delimiter: ';', .. }));
+}
+
+#[test]
+fn escape_backslash() {
+    let src = r"name:string | age:int | score:float | active:bool
+back\\slash | 1 | 1.0 | false";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "back\\slash");
+}
+
+#[test]
+fn escape_newline() {
+    let src = "name:string | age:int | score:float | active:bool\nline\\none | 1 | 1.0 | false";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "line\none");
+}
+
+#[test]
+fn unknown_escape_throws() {
+    let src = "name:string | age:int | score:float | active:bool\n\\xbad | 1 | 1.0 | false";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::UnknownEscapeSequence('x')));
+}
+
+// ── Type conversion errors ────────────────────────────────────────────────────
+
+#[test]
+fn bad_int_throws() {
+    let src = "name:string | age:int | score:float | active:bool\nAlice | notanint | 1.0 | false";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::ConversionError { ref field, .. } if field == "age"));
+}
+
+#[test]
+fn bad_float_throws() {
+    let src = "name:string | age:int | score:float | active:bool\nAlice | 1 | notafloat | false";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::ConversionError { ref field, .. } if field == "score"));
+}
+
+#[test]
+fn bad_bool_throws() {
+    let src = "name:string | age:int | score:float | active:bool\nAlice | 1 | 1.0 | yes";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::ConversionError { ref field, .. } if field == "active"));
+}
+
+// ── Empty / missing fields become zero values ─────────────────────────────────
+
+#[test]
+fn empty_fields_are_zero() {
+    let src = "name:string | age:int | score:float | active:bool\n | | | ";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], Person { name: "".into(), age: 0, score: 0.0, active: false });
+}
+
+#[test]
+fn missing_trailing_fields_are_zero() {
+    let src = "name:string | age:int | score:float | active:bool\nOnlyName";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], Person { name: "OnlyName".into(), age: 0, score: 0.0, active: false });
+}
+
+// ── Too many fields ───────────────────────────────────────────────────────────
+
+#[test]
+fn too_many_fields_throws() {
+    let src = "name:string | age:int | score:float | active:bool\nAlice | 1 | 1.0 | true | extra";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::TooManyFields { .. }));
+}
+
+// ── Lists: delimiters[1] (';') separates elements ────────────────────────────
+
+#[test]
+fn parse_lists() {
+    // ';' is delimiters[1], separates list elements within a column
+    let src = "label:string | counts:int[] | flags:bool[]\nfoo | 1;2;3 | true;false;true";
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].counts, vec![1, 2, 3]);
+    assert_eq!(rows[0].flags, vec![true, false, true]);
+}
+
+#[test]
+fn empty_list_field_is_empty_vec() {
+    let src = "label:string | counts:int[] | flags:bool[]\nfoo | | ";
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].counts, Vec::<i64>::new());
+}
+
+#[test]
+fn missing_list_field_is_empty_vec() {
+    let src = "label:string | counts:int[] | flags:bool[]\nfoo";
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].counts, Vec::<i64>::new());
+    assert_eq!(rows[0].flags, Vec::<bool>::new());
+}
+
+// ── Tuples: delimiters[1] (';') separates tuple fields ───────────────────────
+
+#[test]
+fn parse_tuple() {
+    let src = "label:string | coord:[int, int]\norigin | 0;0";
+    let (rows, _): (Vec<WithTuple>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].coord, (0, 0));
+}
+
+#[test]
+fn wrong_tuple_arity_throws() {
+    let src = "label:string | coord:[int, int]\norigin | 0;0;1";
+    let err = from_str::<WithTuple>(src).unwrap_err();
+    assert!(matches!(err, Error::ConversionError { .. }));
+}
+
+// ── Custom delimiters via # DELIMITERS comment ────────────────────────────────
+
+#[test]
+fn custom_delimiter() {
+    let src = "# DELIMITERS ^\nname:string ^ age:int ^ score:float ^ active:bool\nDave ^ 50 ^ 3.14 ^ true";
+    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Dave");
+    assert_eq!(rows[0].age, 50);
+    assert_eq!(config.delimiters, vec!['^']);
+}
+
+// ── Delimiter validation via # DELIMITERS ─────────────────────────────────────
+
+#[test]
+fn illegal_delimiter_letter() {
+    let src = "# DELIMITERS a\nx:string\nfoo";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::IllegalDelimiter('a')));
+}
+
+#[test]
+fn illegal_primary_delimiter_colon() {
+    let src = "# DELIMITERS :\nx:string\nfoo";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::IllegalPrimaryDelimiter(':')));
+}
+
+#[test]
+fn empty_delimiter_list_in_comment() {
+    // A DELIMITERS line with no chars is a parse error
+    let src = "# DELIMITERS\nx:string\nfoo";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::InvalidHeader(_)));
+}
+
+#[test]
+fn duplicate_delimiter_in_comment() {
+    let src = "# DELIMITERS | |\nx:string\nfoo";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::InvalidHeader(_)));
+}
+
+#[test]
+fn multiple_delimiter_lines_throws() {
+    let src = "# DELIMITERS |\n# DELIMITERS ;\nx:string\nfoo";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::InvalidHeader(_)));
+}
+
+// ── Not enough delimiters ─────────────────────────────────────────────────────
+
+#[test]
+fn not_enough_delimiters_for_list() {
+    // Only one delimiter provided; lists need at least two
+    let src = "# DELIMITERS |\nlabel:string | counts:int[]\nfoo | 1;2;3";
+    let err = from_str::<WithLists>(src).unwrap_err();
+    assert!(matches!(err, Error::NotEnoughDelimiters { .. }));
+}
+
+// ── Serialize / round-trip ────────────────────────────────────────────────────
+
+#[test]
+fn round_trip_basic() {
+    let original = vec![
+        Person { name: "Alice".into(), age: 30, score: 9.5,   active: true  },
+        Person { name: "Bob".into(),   age: 25, score: 7.125, active: false },
+    ];
+    assert_eq!(round_trip(original.clone()), original);
+}
+
+#[test]
+fn round_trip_lists() {
+    let original = vec![
+        WithLists { label: "x".into(), counts: vec![1, 2, 3], flags: vec![true, false] },
+        WithLists { label: "y".into(), counts: vec![],         flags: vec![]            },
+    ];
+    assert_eq!(round_trip(original.clone()), original);
+}
+
+#[test]
+fn round_trip_tuple() {
+    let original = vec![
+        WithTuple { label: "p".into(), coord: (3, 4) },
+        WithTuple { label: "q".into(), coord: (0, 0) },
+    ];
+    assert_eq!(round_trip(original.clone()), original);
+}
+
+#[test]
+fn round_trip_escape_in_string() {
+    let original = vec![
+        Person { name: "pipe|here".into(),  age: 1, score: 1.0, active: false },
+        Person { name: "semi;here".into(),  age: 2, score: 2.0, active: true  },
+        Person { name: "back\\slash".into(), age: 3, score: 3.0, active: false },
+        Person { name: "new\nline".into(),   age: 4, score: 4.0, active: true  },
+    ];
+    assert_eq!(round_trip(original.clone()), original);
+}
+
+#[test]
+fn serialize_produces_correct_header() {
+    let pair: (Vec<Person>, Config) = (vec![], Config::default());
+    let s = to_string(&pair).unwrap();
+    let mut lines = s.lines();
+    assert_eq!(lines.next().unwrap(), "# DELIMITERS | ;");
+    assert_eq!(lines.next().unwrap(), "name:string | age:int | score:float | active:bool");
+}
+
+#[test]
+fn serialize_list_uses_second_delimiter() {
+    let pair = (
+        vec![WithLists { label: "x".into(), counts: vec![1, 2, 3], flags: vec![true] }],
+        Config::default(),
+    );
+    let s = to_string(&pair).unwrap();
+    let data_line = s.lines().nth(2).unwrap(); // line 0: DELIMITERS, line 1: header, line 2: data
+    assert_eq!(data_line, "x | 1;2;3 | true");
+}
+
+#[test]
+fn serialize_tuple_uses_second_delimiter() {
+    let pair = (
+        vec![WithTuple { label: "p".into(), coord: (3, 4) }],
+        Config::default(),
+    );
+    let s = to_string(&pair).unwrap();
+    let data_line = s.lines().nth(2).unwrap();
+    assert_eq!(data_line, "p | 3;4");
+}

@@ -1,0 +1,76 @@
+SSV TODO
+========
+Based on README spec vs current MVP implementation.
+
+Currently working (from tests):
+  - Primitives: string, int (i64), float (f64), bool (true/false only)
+  - Lists: T[]
+  - Tuples: [T1, T2, ...]
+  - Nested composites: list-of-tuple, tuple-of-list, etc.
+  - Custom delimiters via "# DELIMITERS" comment
+  - Delimiter validation (illegal chars, duplicates, bad primary delimiter)
+  - Escape sequences: \\, \n, \ , \t, \|, \;, etc.
+  - Unknown escape sequence error
+  - Zero values for empty/missing fields
+  - Too many fields error
+  - Comments (#) and blank line skipping
+  - Serialize + round-trip
+  - FromRow / ToRow derive macros
+  - from_str, from_file, to_string, to_file (lib.rs) — but tests use parse/serialize
+
+
+TYPES
+-----
+[ ] Convert int=>i32 and float=>f64
+[ ] Extended numeric types: int8, int16, int64, int128,
+    uint, uint8, uint16, uint64, uint128, float64
+    (currently only int=i64, float=f64)
+[ ] string(N)       — exactly N characters
+[ ] string(..N)     — up to N characters
+[ ] string[A,B,C]   — enum (only allows listed values)
+[ ] Numeric ranges: type(min..max), e.g. uint8(0..100)
+[ ] bool: accept 0 / 1 in addition to true / false
+
+NUMERIC FORMATS
+---------------
+[ ] Radix literals: 0b..., 0o..., 0x... (hex/oct/bin)
+[ ] Exponential notation: 1e3, 2.5e-4
+[ ] DISABLE_BINARY_NUMBERS parser comment
+[ ] DISABLE_OCTAL_NUMBERS parser comment
+[ ] DISABLE_HEX_NUMBERS parser comment
+[ ] DISABLE_RADIX_NUMBERS parser comment
+[ ] DISABLE_EXPONENTIAL_NUMBERS parser comment
+[ ] DECIMAL_SEPARATOR parser comment (change '.' to e.g. ',')
+[ ] NUMERIC_SEPARATOR parser comment (e.g. 1_000_000)
+[ ] PARENTHETICAL_NEGATIVES parser comment (e.g. (500) for -500)
+
+FIELD FEATURES
+--------------
+[ ] Default values: fieldname:type=value (e.g. wins:int=0)
+[ ] Nullable fields: type? suffix
+[ ] NULL parser comment: #! NULL _ (set null character)
+[ ] Field aliases in nested types: [father:[string,string], mother:[string,string]]
+
+PARSER COMMENTS (#! syntax)
+----------------------------
+[ ] #! DELIMITERS — the README uses #! but tests use # (no bang); pick one & be consistent
+[ ] #! TYPE alias = [T1, T2]   — type aliases
+[ ] #! TYPE alias = /regex/    — custom regex types
+[ ] #! TABLE name              — named tables / multiple tables in one file
+[ ] ISOLATED_TABLES            — reset all settings between tables
+[ ] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
+[ ] DISABLE-MARKDOWN-SUPPORT
+
+MARKDOWN TABLE SUPPORT
+----------------------
+[ ] Ignore separator lines (lines containing only primary delimiter, whitespace, '-')
+    currently NOT implemented; needed for markdown-formatted SSV
+
+API / MISC
+----------
+[ ] Error variants from README not yet confirmed present:
+    - InvalidHeader, UnknownType, ConversionError, UnescapedDelimiter,
+      UnknownEscapeSequence, NotEnoughDelimiters, TooManyFields, Io
+      (most look present in error.rs but worth auditing against README table)
+[ ] Supported Rust types: README lists (A,B,C,...) tuples up to arity 8;
+    confirm derive macros cover all arities
