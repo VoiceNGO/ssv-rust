@@ -29,25 +29,25 @@ struct FloatRow {
 
 fn parse_int(header_type: &str, value: &str) -> Result<i64, Error> {
     let src = format!("n:{}\n{}", header_type, value);
-    let (rows, _): (Vec<IntRow>, _) = from_str(&src)?;
+    let (rows, _): (Vec<IntRow>, _) = from_str(&src).map(|t| t.into_first())?;
     Ok(rows[0].n)
 }
 
 fn parse_uint(header_type: &str, value: &str) -> Result<u64, Error> {
     let src = format!("n:{}\n{}", header_type, value);
-    let (rows, _): (Vec<UIntRow>, _) = from_str(&src)?;
+    let (rows, _): (Vec<UIntRow>, _) = from_str(&src).map(|t| t.into_first())?;
     Ok(rows[0].n)
 }
 
 fn parse_float(header_type: &str, value: &str) -> Result<f64, Error> {
     let src = format!("n:{}\n{}", header_type, value);
-    let (rows, _): (Vec<FloatRow>, _) = from_str(&src)?;
+    let (rows, _): (Vec<FloatRow>, _) = from_str(&src).map(|t| t.into_first())?;
     Ok(rows[0].n)
 }
 
 fn with_directive_int(directive: &str, header_type: &str, value: &str) -> Result<i64, Error> {
     let src = format!("#! {}\nn:{}\n{}", directive, header_type, value);
-    let (rows, _): (Vec<IntRow>, _) = from_str(&src)?;
+    let (rows, _): (Vec<IntRow>, _) = from_str(&src).map(|t| t.into_first())?;
     Ok(rows[0].n)
 }
 
@@ -214,7 +214,7 @@ fn disable_exponential_rejects_float_exp() {
 #[test]
 fn disable_exponential_allows_plain_float() {
     let src = "#! DISABLE_EXPONENTIAL_NUMBERS\nn:float64\n3.14";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - 3.14).abs() < 1e-9);
 }
 
@@ -223,7 +223,7 @@ fn disable_exponential_allows_plain_float() {
 #[test]
 fn decimal_separator_comma() {
     let src = "#! DECIMAL_SEPARATOR ,\nn:float64\n3,14";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - 3.14).abs() < 1e-9);
 }
 
@@ -236,7 +236,7 @@ fn decimal_separator_default_dot() {
 fn decimal_separator_comma_with_exp() {
     // 1,5e2 with decimal_separator=',' → 1.5e2 = 150.0
     let src = "#! DECIMAL_SEPARATOR ,\nn:float64\n1,5e2";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - 150.0).abs() < 1e-9);
 }
 
@@ -245,21 +245,21 @@ fn decimal_separator_comma_with_exp() {
 #[test]
 fn numeric_separator_int() {
     let src = "#! NUMERIC_SEPARATOR _\nn:int64\n1_000_000";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 1_000_000);
 }
 
 #[test]
 fn numeric_separator_float() {
     let src = "#! NUMERIC_SEPARATOR _\nn:float64\n1_000.5";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - 1000.5).abs() < 1e-9);
 }
 
 #[test]
 fn numeric_separator_with_hex() {
     let src = "#! NUMERIC_SEPARATOR _\nn:int64\n0xFF_FF";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 0xFFFF);
 }
 
@@ -268,21 +268,21 @@ fn numeric_separator_with_hex() {
 #[test]
 fn parenthetical_negatives_int() {
     let src = "#! PARENTHETICAL_NEGATIVES\nn:int64\n(42)";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, -42);
 }
 
 #[test]
 fn parenthetical_negatives_float() {
     let src = "#! PARENTHETICAL_NEGATIVES\nn:float64\n(3.14)";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - (-3.14)).abs() < 1e-9);
 }
 
 #[test]
 fn parenthetical_negatives_zero() {
     let src = "#! PARENTHETICAL_NEGATIVES\nn:int64\n(0)";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 0);
 }
 
@@ -303,14 +303,14 @@ fn without_parenthetical_negatives_parens_fail() {
 #[test]
 fn numeric_separator_and_hex() {
     let src = "#! NUMERIC_SEPARATOR _\nn:uint64\n0x_FF_FF";
-    let (rows, _): (Vec<UIntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<UIntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 0xFFFF);
 }
 
 #[test]
 fn decimal_sep_and_numeric_sep_together() {
     let src = "#! DECIMAL_SEPARATOR ,\n#! NUMERIC_SEPARATOR _\nn:float64\n1_234,56";
-    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<FloatRow>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].n - 1234.56).abs() < 1e-6);
 }
 
@@ -318,6 +318,6 @@ fn decimal_sep_and_numeric_sep_together() {
 fn parenthetical_and_radix() {
     // (0xFF) → -255
     let src = "#! PARENTHETICAL_NEGATIVES\nn:int64\n(0xFF)";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, -255);
 }

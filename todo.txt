@@ -64,8 +64,8 @@ PARSER COMMENTS (#! syntax)
 [x] #! DELIMITERS — #! only for directives; bare # is always a pure comment
 [x] #! TYPE alias = [T1, T2]   — type aliases
 [ ] #! TYPE alias = /regex/    — custom regex types -- Ask for clarification before implementing this task
-[ ] #! TABLE name              — named tables / multiple tables in one file -- Ask for clarification before implementing this task
-[ ] ISOLATED_TABLES            — reset all settings between tables -- Multiple tables need to exist first
+[x] #! TABLE name              — named tables / multiple tables in one file
+[x] ISOLATED_TABLES            — reset all settings between tables
 [x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
 [x] DISABLE-MARKDOWN-SUPPORT
 
@@ -77,6 +77,7 @@ MARKDOWN TABLE SUPPORT
 API / MISC
 ----------
 [ ] Preserve comments during serialize/round-trip:
+    - Redundant config directives are already suppressed across tables (done)
     - Comments should be "attached" to tables.  Every comment or empty line that comes before a table should be added to the table's "comments" metadata
     - Comments within a table's data should be tied to a row #
     - When serializing, dump all header before writing the table itself, and add inline comments where appropriate

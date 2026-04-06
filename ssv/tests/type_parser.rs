@@ -337,28 +337,28 @@ struct NameAndInt {
 #[test]
 fn numeric_range_value_in_range() {
     let src = "n:int(0..100)\n42\n";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 42);
 }
 
 #[test]
 fn numeric_range_value_below_min() {
     let src = "n:int(18..)\n10\n";
-    let result: Result<(Vec<IntRow>, _), Error> = from_str(src);
+    let result: Result<(Vec<IntRow>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
 #[test]
 fn numeric_range_value_above_max() {
     let src = "n:int(0..100)\n150\n";
-    let result: Result<(Vec<IntRow>, _), Error> = from_str(src);
+    let result: Result<(Vec<IntRow>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
 #[test]
 fn numeric_range_boundary_values_inclusive() {
     let src = "n:int(0..10)\n0\n10\n";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 0);
     assert_eq!(rows[1].n, 10);
 }
@@ -368,7 +368,7 @@ fn numeric_range_empty_field_zero_out_of_range() {
     // Row has no value for `n`; zero default (0) is below min 18 → error.
     // Use two columns so the data row is non-empty (not skipped as blank line).
     let src = "name:string | n:int(18..)\nalice\n";
-    let result: Result<(Vec<NameAndInt>, _), Error> = from_str(src);
+    let result: Result<(Vec<NameAndInt>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -376,14 +376,14 @@ fn numeric_range_empty_field_zero_out_of_range() {
 fn numeric_range_empty_field_zero_in_range() {
     // Row has no value for `n`; zero default (0) is within range 0..100 → ok.
     let src = "name:string | n:int(0..100)\nalice\n";
-    let (rows, _): (Vec<NameAndInt>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NameAndInt>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, 0);
 }
 
 #[test]
 fn numeric_range_negative_bounds() {
     let src = "n:int(-100..100)\n-50\n0\n50\n";
-    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].n, -50);
     assert_eq!(rows[1].n, 0);
     assert_eq!(rows[2].n, 50);
@@ -429,7 +429,7 @@ struct ColorRow {
 #[test]
 fn string_enum_valid_value() {
     let src = "name:string | color:string[Red, Green, Blue]\nalice | Red\nbob | Green\n";
-    let (rows, _): (Vec<ColorRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ColorRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].color, "Red");
     assert_eq!(rows[1].color, "Green");
 }
@@ -437,7 +437,7 @@ fn string_enum_valid_value() {
 #[test]
 fn string_enum_invalid_value_is_error() {
     let src = "name:string | color:string[Red, Green, Blue]\nalice | Purple\n";
-    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src);
+    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -454,7 +454,7 @@ fn string_enum_as_list() {
 fn string_enum_empty_field_not_in_enum_is_error() {
     // Empty field produces "" which is not in [Red, Green, Blue]
     let src = "name:string | color:string[Red, Green, Blue]\nalice\n";
-    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src);
+    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -541,7 +541,7 @@ fn tuple_field_alias_end_to_end() {
         }
     }
     let src = "parents:[father:string, mother:string]\nRob;Laura";
-    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].parents, ("Rob".into(), "Laura".into()));
 }
 
@@ -568,7 +568,7 @@ fn type_alias_simple_tuple() {
             Ok(Row { name })
         }
     }
-    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, ("Alice".into(), "Bob".into()));
 }
 
@@ -594,7 +594,7 @@ fn type_alias_chained() {
             Ok(Row { q })
         }
     }
-    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     // quad is ([string,string], [string,string])
     assert_eq!(rows[0].q.len(), 2);
     assert_eq!(rows[0].q[0].as_tuple().unwrap().len(), 2);
@@ -620,7 +620,7 @@ fn type_alias_used_as_list_element() {
         }
     }
     let src = "#! DELIMITERS | ; :\n#! TYPE pair = [string, string]\nnames:pair[]\na:b;c:d";
-    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].names.len(), 2);
 }
 
@@ -634,7 +634,7 @@ fn type_alias_duplicate_is_error() {
             Ok(Dummy)
         }
     }
-    let result: Result<(Vec<Dummy>, _), Error> = from_str(src);
+    let result: Result<(Vec<Dummy>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -648,7 +648,7 @@ fn type_alias_unknown_base_is_error() {
             Ok(Dummy)
         }
     }
-    let result: Result<(Vec<Dummy>, _), Error> = from_str(src);
+    let result: Result<(Vec<Dummy>, _), Error> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -673,6 +673,6 @@ fn type_alias_with_field_alias_in_tuple() {
             Ok(Row { p })
         }
     }
-    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].p, ("John".into(), "Doe".into()));
 }

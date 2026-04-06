@@ -21,6 +21,11 @@ pub struct Config {
     /// When true, lines consisting only of the primary delimiter, whitespace,
     /// and `-` are NOT silently skipped.  Set via `#! DISABLE-MARKDOWN-SUPPORT`.
     pub disable_markdown_support: bool,
+    /// When true, each table in a multi-table file is treated as an independent
+    /// document: any parser comment after a table header resets all settings to
+    /// their defaults (except `isolated_tables` itself).
+    /// Set via `#! ISOLATED_TABLES`.
+    pub isolated_tables: bool,
 
     // ── Round-trip preservation ───────────────────────────────────────────────
     /// Named header columns in document order.
@@ -51,6 +56,7 @@ impl Default for Config {
             null_char: None,
             escape_char: '\\',
             disable_markdown_support: false,
+            isolated_tables: false,
             header: Vec::new(),
             type_aliases: Vec::new(),
         }

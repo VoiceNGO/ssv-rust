@@ -1,33 +1,146 @@
 use crate::{
     config::Config,
     escape::escape_value,
+    tables::Tables,
     traits::ToRow,
     types::{FieldType, Value},
 };
 
-/// Serialize a `(Vec<T>, Config)` pair to an SSV string.
-/// Writes a `#! DELIMITERS` line first, then the header, then one row per line.
+// ── Public API ────────────────────────────────────────────────────────────────
+
+/// Serialize a [`Tables<T>`] to an SSV string.
+///
+/// For multi-table documents each table is preceded by a `#! TABLE [name]`
+/// marker (the first table only gets one if it is named).  Config directives
+/// are only emitted when they differ from the previous table's config, so a
+/// shared setting is not repeated across every table.
+///
+/// In isolated-tables mode every table is self-contained: each table emits all
+/// of its own directives regardless of what the previous table declared.
+pub fn serialize_tables<T: ToRow>(tables: &Tables<T>) -> String {
+    let mut out = String::new();
+    let n = tables.tables.len();
+
+    for (i, table) in tables.tables.iter().enumerate() {
+        let baseline = if table.config.isolated_tables {
+            // Isolated mode: every table is self-contained.
+            Config::default()
+        } else if i == 0 {
+            Config::default()
+        } else {
+            tables.tables[i - 1].config.clone()
+        };
+        let is_first = i == 0;
+
+        // TABLE marker
+        if n > 1 || table.name.is_some() {
+            match &table.name {
+                Some(name) => out.push_str(&format!("#! TABLE {}\n", name)),
+                None => {
+                    if !is_first {
+                        out.push_str("#! TABLE\n");
+                    }
+                }
+            }
+        }
+
+        out.push_str(&emit_directives(&table.config, &baseline, is_first));
+        out.push_str(&serialize_table_body(&table.rows, &table.config));
+    }
+
+    out
+}
+
+/// Serialize a single `(rows, config)` pair — kept for backwards compatibility
+/// and convenience (used by single-table round-trip tests).
 pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
-    let delimiters = &config.delimiters;
-    let col_sep = format!(" {} ", delimiters[0]);
+    let baseline = Config::default();
+    let mut out = emit_directives(config, &baseline, true);
+    out.push_str(&serialize_table_body(rows, config));
+    out
+}
 
-    // #! ESCAPE_CHARACTER line (only when non-default)
-    let mut out = if config.escape_char != '\\' {
-        format!("#! ESCAPE_CHARACTER {}\n", config.escape_char)
-    } else {
-        String::new()
-    };
+// ── Internal helpers ──────────────────────────────────────────────────────────
 
-    // #! DELIMITERS line
-    let delim_line: String = delimiters
-        .iter()
-        .map(|c| c.to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    out.push_str(&format!("#! DELIMITERS {}\n", delim_line));
+/// Emit only the config directives that differ from `baseline`.
+/// `is_first` causes `#! DELIMITERS` to always be emitted (file should be
+/// self-describing) and `#! ISOLATED_TABLES` to be emitted when set.
+fn emit_directives(config: &Config, baseline: &Config, is_first: bool) -> String {
+    let mut out = String::new();
 
-    // Header line — prefer the preserved raw annotations from Config so that
-    // defaults, nullable markers, and any other annotations round-trip exactly.
+    // ISOLATED_TABLES: emit once, on the first table, when enabled.
+    if is_first && config.isolated_tables {
+        out.push_str("#! ISOLATED_TABLES\n");
+    }
+
+    // ESCAPE_CHARACTER: emit if non-default (comparing against baseline).
+    if config.escape_char != baseline.escape_char {
+        out.push_str(&format!("#! ESCAPE_CHARACTER {}\n", config.escape_char));
+    }
+
+    // DELIMITERS: always on the first table, always in isolated mode (each table
+    // is self-contained), and whenever changed from the previous table.
+    if is_first || config.isolated_tables || config.delimiters != baseline.delimiters {
+        let delim_line: String = config
+            .delimiters
+            .iter()
+            .map(|c| c.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        out.push_str(&format!("#! DELIMITERS {}\n", delim_line));
+    }
+
+    // One-way boolean flags (no inverse directive exists).
+    if config.disable_binary_numbers && !baseline.disable_binary_numbers {
+        out.push_str("#! DISABLE_BINARY_NUMBERS\n");
+    }
+    if config.disable_octal_numbers && !baseline.disable_octal_numbers {
+        out.push_str("#! DISABLE_OCTAL_NUMBERS\n");
+    }
+    if config.disable_hex_numbers && !baseline.disable_hex_numbers {
+        out.push_str("#! DISABLE_HEX_NUMBERS\n");
+    }
+    if config.disable_exponential_numbers && !baseline.disable_exponential_numbers {
+        out.push_str("#! DISABLE_EXPONENTIAL_NUMBERS\n");
+    }
+    if config.parenthetical_negatives && !baseline.parenthetical_negatives {
+        out.push_str("#! PARENTHETICAL_NEGATIVES\n");
+    }
+    if config.disable_markdown_support && !baseline.disable_markdown_support {
+        out.push_str("#! DISABLE-MARKDOWN-SUPPORT\n");
+    }
+
+    // Value settings.
+    if config.decimal_separator != baseline.decimal_separator {
+        out.push_str(&format!("#! DECIMAL_SEPARATOR {}\n", config.decimal_separator));
+    }
+    if config.numeric_separator != baseline.numeric_separator {
+        if let Some(ns) = config.numeric_separator {
+            out.push_str(&format!("#! NUMERIC_SEPARATOR {}\n", ns));
+        }
+    }
+    if config.null_char != baseline.null_char {
+        if let Some(nc) = config.null_char {
+            out.push_str(&format!("#! NULL {}\n", nc));
+        }
+    }
+
+    // Type aliases: only emit aliases not already in baseline.
+    for (name, ty) in &config.type_aliases {
+        if !baseline.type_aliases.iter().any(|(n, _)| n == name) {
+            out.push_str(&format!("#! TYPE {} = {}\n", name, type_to_str(ty)));
+        }
+    }
+
+    out
+}
+
+/// Serialize header + data rows for one table.
+fn serialize_table_body<T: ToRow>(rows: &[T], config: &Config) -> String {
+    let col_sep = format!(" {} ", config.delimiters[0]);
+    let mut out = String::new();
+
+    // Header line.
     let header_line: String = if !config.header.is_empty() {
         config
             .header
@@ -45,13 +158,10 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
     out.push_str(&header_line);
     out.push('\n');
 
-    // Data rows; depth=1 because delimiters[0] is used for columns here
+    // Data rows.
     for row in rows {
         let values = row.to_row();
-        let field_strs: Vec<String> = values
-            .iter()
-            .map(|v| value_to_str(v, config, 1))
-            .collect();
+        let field_strs: Vec<String> = values.iter().map(|v| value_to_str(v, config, 1)).collect();
         out.push_str(&field_strs.join(&col_sep));
         out.push('\n');
     }
@@ -112,7 +222,7 @@ fn type_to_str(ty: &FieldType) -> String {
     }
 }
 
-/// Serialize a value. `depth` mirrors the coerce depth: `config.delimiters[depth]`
+/// Serialize a value.  `depth` mirrors the coerce depth: `config.delimiters[depth]`
 /// is the separator to use for List/Tuple elements at this level.
 fn value_to_str(v: &Value, config: &Config, depth: usize) -> String {
     let delimiters = &config.delimiters;
@@ -130,13 +240,7 @@ fn value_to_str(v: &Value, config: &Config, depth: usize) -> String {
         Value::UInt128(n) => n.to_string(),
         Value::Float32(f) => format_float(*f),
         Value::Float64(f) => format_float_64(*f),
-        Value::Bool(b) => {
-            if *b {
-                "true".into()
-            } else {
-                "false".into()
-            }
-        }
+        Value::Bool(b) => if *b { "true".into() } else { "false".into() },
         Value::List(items) => {
             let sep = delimiters[depth].to_string();
             items
@@ -161,27 +265,16 @@ fn value_to_str(v: &Value, config: &Config, depth: usize) -> String {
                 .collect::<Vec<_>>()
                 .join(&sep)
         }
-        // Null is serialized as an empty string; the null_char is a parsing
-        // concept and the field's default (stored in Config::header) ensures
-        // the header round-trips correctly.
         Value::Null => String::new(),
     }
 }
 
 fn format_float(f: f32) -> String {
     let s = format!("{}", f);
-    if s.contains('.') || s.contains('e') || s.contains('E') {
-        s
-    } else {
-        format!("{}.0", s)
-    }
+    if s.contains('.') || s.contains('e') || s.contains('E') { s } else { format!("{}.0", s) }
 }
 
 fn format_float_64(f: f64) -> String {
     let s = format!("{}", f);
-    if s.contains('.') || s.contains('e') || s.contains('E') {
-        s
-    } else {
-        format!("{}.0", s)
-    }
+    if s.contains('.') || s.contains('e') || s.contains('E') { s } else { format!("{}.0", s) }
 }

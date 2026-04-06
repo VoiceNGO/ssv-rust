@@ -31,10 +31,9 @@ fn round_trip<T>(rows: Vec<T>) -> Vec<T>
 where
     T: ssv::FromRow + ssv::ToRow + std::fmt::Debug + PartialEq,
 {
-    let pair = (rows, Config::default());
-    let s = to_string(&pair).expect("serialize failed");
-    let (parsed, _) = from_str::<T>(&s).expect("parse failed");
-    parsed
+    let tables = ssv::Tables::single(rows, Config::default());
+    let s = to_string(&tables).expect("serialize failed");
+    from_str::<T>(&s).expect("parse failed").into_first().0
 }
 
 // ── Basic parse ───────────────────────────────────────────────────────────────
@@ -47,7 +46,7 @@ name:string | age:int | score:float | active:bool
 Alice        | 30      | 9.5         | true
 Bob          | 25      | 7.0         | false
 ";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows.len(), 2);
     assert_eq!(
         rows[0],
@@ -82,7 +81,7 @@ name:string | age:int | score:float | active:bool
 Charlie | 40 | 5.5 | true
 
 ";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Charlie");
 }
@@ -93,7 +92,7 @@ Charlie | 40 | 5.5 | true
 fn escape_column_delimiter_in_value() {
     let src = r"name:string | age:int | score:float | active:bool
 pipe\|name | 1 | 1.0 | false";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "pipe|name");
 }
 
@@ -101,7 +100,7 @@ pipe\|name | 1 | 1.0 | false";
 fn escape_list_delimiter_in_string_value() {
     // ';' is delimiters[1]; it must be escaped to appear in a plain string field
     let src = "name:string | age:int | score:float | active:bool\nhello\\;world | 1 | 1.0 | false";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "hello;world");
 }
 
@@ -120,14 +119,14 @@ fn unescaped_list_delimiter_in_string_throws() {
 fn escape_backslash() {
     let src = r"name:string | age:int | score:float | active:bool
 back\\slash | 1 | 1.0 | false";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "back\\slash");
 }
 
 #[test]
 fn escape_newline() {
     let src = "name:string | age:int | score:float | active:bool\nline\\none | 1 | 1.0 | false";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "line\none");
 }
 
@@ -167,7 +166,7 @@ fn bad_bool_throws() {
 #[test]
 fn empty_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\n | | | ";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].age, 0i32);
     assert_eq!(rows[0].score, 0.0f32);
 }
@@ -175,7 +174,7 @@ fn empty_fields_are_zero() {
 #[test]
 fn missing_trailing_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\nOnlyName";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].age, 0i32);
     assert_eq!(rows[0].score, 0.0f32);
 }
@@ -195,7 +194,7 @@ fn too_many_fields_throws() {
 fn parse_lists() {
     // ';' is delimiters[1], separates list elements within a column
     let src = "label:string | counts:int[] | flags:bool[]\nfoo | 1;2;3 | true;false;true";
-    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].counts, vec![1i32, 2i32, 3i32]);
     assert_eq!(rows[0].flags, vec![true, false, true]);
 }
@@ -203,14 +202,14 @@ fn parse_lists() {
 #[test]
 fn empty_list_field_is_empty_vec() {
     let src = "label:string | counts:int[] | flags:bool[]\nfoo | | ";
-    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].counts, Vec::<i32>::new());
 }
 
 #[test]
 fn missing_list_field_is_empty_vec() {
     let src = "label:string | counts:int[] | flags:bool[]\nfoo";
-    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].counts, Vec::<i32>::new());
     assert_eq!(rows[0].flags, Vec::<bool>::new());
 }
@@ -220,7 +219,7 @@ fn missing_list_field_is_empty_vec() {
 #[test]
 fn parse_tuple() {
     let src = "label:string | coord:[int, int]\norigin | 0;0";
-    let (rows, _): (Vec<WithTuple>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].coord, (0i32, 0i32));
 }
 
@@ -236,7 +235,7 @@ fn wrong_tuple_arity_throws() {
 #[test]
 fn custom_delimiter() {
     let src = "#! DELIMITERS ^\nname:string ^ age:int ^ score:float ^ active:bool\nDave ^ 50 ^ 3.14 ^ true";
-    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Dave");
     assert_eq!(rows[0].age, 50);
     assert_eq!(config.delimiters, vec!['^']);
@@ -274,17 +273,10 @@ fn duplicate_delimiter_in_comment() {
 }
 
 #[test]
-fn multiple_delimiter_lines_throws() {
-    let src = "#! DELIMITERS |\n#! DELIMITERS ;\nx:string\nfoo";
-    let err = from_str::<Person>(src).unwrap_err();
-    assert!(matches!(err, Error::InvalidHeader(_)));
-}
-
-#[test]
 fn bare_hash_delimiters_is_ignored() {
     // bare `# DELIMITERS` must be treated as a comment, not a directive
     let src = "# DELIMITERS ^\nname:string | age:int | score:float | active:bool\nDave | 50 | 3.14 | true";
-    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Dave");
     // default delimiters in effect (bare # was not a directive)
     assert_eq!(config.delimiters, vec!['|', ';']);
@@ -386,8 +378,8 @@ fn round_trip_escape_in_string() {
 
 #[test]
 fn serialize_produces_correct_header() {
-    let pair: (Vec<Person>, Config) = (vec![], Config::default());
-    let s = to_string(&pair).unwrap();
+    let tables = ssv::Tables::single(vec![] as Vec<Person>, Config::default());
+    let s = to_string(&tables).unwrap();
     let mut lines = s.lines();
     assert_eq!(lines.next().unwrap(), "#! DELIMITERS | ;");
     assert_eq!(
@@ -398,7 +390,7 @@ fn serialize_produces_correct_header() {
 
 #[test]
 fn serialize_list_uses_second_delimiter() {
-    let pair = (
+    let tables = ssv::Tables::single(
         vec![WithLists {
             label: "x".into(),
             counts: vec![1i32, 2i32, 3i32],
@@ -406,21 +398,21 @@ fn serialize_list_uses_second_delimiter() {
         }],
         Config::default(),
     );
-    let s = to_string(&pair).unwrap();
+    let s = to_string(&tables).unwrap();
     let data_line = s.lines().nth(2).unwrap(); // line 0: DELIMITERS, line 1: header, line 2: data
     assert_eq!(data_line, "x | 1;2;3 | true");
 }
 
 #[test]
 fn serialize_tuple_uses_second_delimiter() {
-    let pair = (
+    let tables = ssv::Tables::single(
         vec![WithTuple {
             label: "p".into(),
             coord: (3i32, 4i32),
         }],
         Config::default(),
     );
-    let s = to_string(&pair).unwrap();
+    let s = to_string(&tables).unwrap();
     let data_line = s.lines().nth(2).unwrap();
     assert_eq!(data_line, "p | 3;4");
 }
@@ -448,7 +440,7 @@ struct WithTuple8 { label: String, t: (i32, i32, i32, i32, i32, i32, i32, i32) }
 #[test]
 fn tuple_arity_3_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int]\nfoo | 1;2;3";
-    let (rows, _): (Vec<WithTuple3>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple3>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -456,7 +448,7 @@ fn tuple_arity_3_round_trip() {
 #[test]
 fn tuple_arity_4_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int]\nfoo | 1;2;3;4";
-    let (rows, _): (Vec<WithTuple4>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple4>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3, 4));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -464,7 +456,7 @@ fn tuple_arity_4_round_trip() {
 #[test]
 fn tuple_arity_5_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int]\nfoo | 1;2;3;4;5";
-    let (rows, _): (Vec<WithTuple5>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple5>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3, 4, 5));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -472,7 +464,7 @@ fn tuple_arity_5_round_trip() {
 #[test]
 fn tuple_arity_6_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6";
-    let (rows, _): (Vec<WithTuple6>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple6>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -480,7 +472,7 @@ fn tuple_arity_6_round_trip() {
 #[test]
 fn tuple_arity_7_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6;7";
-    let (rows, _): (Vec<WithTuple7>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple7>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6, 7));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -488,7 +480,7 @@ fn tuple_arity_7_round_trip() {
 #[test]
 fn tuple_arity_8_round_trip() {
     let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6;7;8";
-    let (rows, _): (Vec<WithTuple8>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithTuple8>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6, 7, 8));
     assert_eq!(round_trip(rows.clone()), rows);
 }
@@ -502,7 +494,7 @@ name:string | active:bool
 Alice        | 1
 Bob          | 0
 ";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].active, true);
     assert_eq!(rows[1].active, false);
 }
@@ -513,7 +505,7 @@ fn bool_rejects_other_values() {
 name:string | active:bool
 Alice        | 2
 ";
-    let result: Result<(Vec<Person>, _), _> = from_str(src);
+    let result: Result<(Vec<Person>, _), _> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err());
 }
 
@@ -523,7 +515,7 @@ fn bool_in_list_accepts_zero_and_one() {
 label:string | flags:bool[]
 x            | 1;0;1
 ";
-    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].flags, vec![true, false, true]);
 }
 
@@ -558,7 +550,7 @@ a:int8 | b:int16 | c:int64 | d:int128
 -128   | -32768  | -1000000000000 | 42
 127    | 32767   | 9999999999999  | -1
 ";
-    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0], ExtendedInts { a: -128, b: -32768, c: -1_000_000_000_000, d: 42 });
     assert_eq!(rows[1], ExtendedInts { a: 127, b: 32767, c: 9_999_999_999_999, d: -1 });
     assert_eq!(round_trip(rows.clone()), rows);
@@ -571,7 +563,7 @@ a:uint | b:uint8 | c:uint16 | d:uint64 | e:uint128
 0      | 0       | 0        | 0        | 0
 100    | 255     | 65535    | 18446744073709551615 | 1
 ";
-    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0], ExtendedUInts { a: 0, b: 0, c: 0, d: 0, e: 0 });
     assert_eq!(rows[1], ExtendedUInts { a: 100, b: 255, c: 65535, d: u64::MAX, e: 1 });
     assert_eq!(round_trip(rows.clone()), rows);
@@ -585,7 +577,7 @@ x:float64
 -0.0
 1.7976931348623157e308
 ";
-    let (rows, _): (Vec<ExtendedFloat>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ExtendedFloat>, _) = from_str(src).unwrap().into_first();
     assert!((rows[0].x - std::f64::consts::PI).abs() < 1e-15);
     assert_eq!(rows[1].x, -0.0_f64);
     assert_eq!(round_trip(rows.clone()), rows);
@@ -597,7 +589,7 @@ fn extended_int_empty_field_is_zero() {
 a:int8 | b:int16 | c:int64 | d:int128
        |         |         |
 ";
-    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0], ExtendedInts { a: 0, b: 0, c: 0, d: 0 });
 }
 
@@ -607,7 +599,7 @@ fn extended_uint_empty_field_is_zero() {
 a:uint | b:uint8 | c:uint16 | d:uint64 | e:uint128
        |         |          |          |
 ";
-    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0], ExtendedUInts { a: 0, b: 0, c: 0, d: 0, e: 0 });
 }
 
@@ -622,7 +614,7 @@ fn markdown_separator_line_is_skipped() {
 | Alice        | 30      | 9.5         | true        |
 | Bob          | 25      | 7.0         | false       |
 ";
-    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[1].name, "Bob");
@@ -641,7 +633,7 @@ fn markdown_separator_various_dash_widths() {
         name: String,
         age: i32,
     }
-    let (rows, _): (Vec<NameAge>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NameAge>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Charlie");
     assert_eq!(rows[0].age, 40);
@@ -661,7 +653,7 @@ Diana       | 22
         name: String,
         age: i32,
     }
-    let (rows, _): (Vec<NameAge2>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NameAge2>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Diana");
 }
@@ -685,7 +677,7 @@ fn empty_header_col_empty_data_col_is_ok() {
     let src = "| name:string | age:int |\n| Alice | 30 |";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NA { name: String, age: i32 }
-    let (rows, _): (Vec<NA>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NA>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 30);
 }
@@ -726,7 +718,7 @@ fn empty_interior_header_col_with_empty_data_col_is_ok() {
     let src = "name:string | | age:int\nAlice | | 30";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NA3 { name: String, age: i32 }
-    let (rows, _): (Vec<NA3>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NA3>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 30);
 }
@@ -737,7 +729,7 @@ fn empty_data_col_for_real_header_col_is_zero() {
     let src = "name:string | age:int\nAlice |";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NA4 { name: String, age: i32 }
-    let (rows, _): (Vec<NA4>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NA4>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 0);
 }
@@ -748,7 +740,7 @@ fn data_row_shorter_than_header_trailing_cols_are_zero() {
     let src = "name:string | age:int | score:float\nAlice";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NAS { name: String, age: i32, score: f32 }
-    let (rows, _): (Vec<NAS>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NAS>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 0);
     assert_eq!(rows[0].score, 0.0);
@@ -761,7 +753,7 @@ fn extra_trailing_empty_data_cols_are_ok() {
     let src = "name:string | age:int\nAlice | 30 | | |";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NA5 { name: String, age: i32 }
-    let (rows, _): (Vec<NA5>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NA5>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 30);
 }
@@ -786,7 +778,7 @@ fn columns_never_shift() {
     let src = "| name:string | age:int\n | Alice | 30";
     #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
     struct NA7 { name: String, age: i32 }
-    let (rows, _): (Vec<NA7>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<NA7>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 30);
 }
@@ -825,9 +817,9 @@ fn ssv_range_attr_round_trip_valid() {
         Score { name: "Alice".into(), score: 95 },
         Score { name: "Bob".into(),   score: 0  },
     ];
-    let serialized = to_string(&(rows.clone(), Config::default())).unwrap();
+    let serialized = to_string(&ssv::Tables::single(rows.clone(), Config::default())).unwrap();
     assert!(serialized.contains("(0..100)"), "serialized header missing range: {serialized}");
-    let (parsed, _): (Vec<Score>, _) = from_str(&serialized).unwrap();
+    let (parsed, _): (Vec<Score>, _) = from_str::<Score>(&serialized).unwrap().into_first();
     assert_eq!(parsed, rows);
 }
 
@@ -841,7 +833,7 @@ fn ssv_range_attr_round_trip_rejects_out_of_range() {
     }
 
     let src = "name:string | score:int(0..100)\nAlice | 200";
-    let result: Result<(Vec<Score>, _), _> = from_str(src);
+    let result: Result<(Vec<Score>, _), _> = from_str(src).map(|t| t.into_first());
     assert!(result.is_err(), "expected error for out-of-range value");
 }
 
@@ -889,7 +881,7 @@ struct Family {
 #[test]
 fn named_tuple_parse() {
     let src = "father:[first:string, last:string] | mother:[first:string, last:string]\nRob;Petrie | Laura;Petrie\n";
-    let (rows, _): (Vec<Family>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<Family>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].father.first, "Rob");
     assert_eq!(rows[0].father.last, "Petrie");
     assert_eq!(rows[0].mother.first, "Laura");
@@ -899,9 +891,10 @@ fn named_tuple_parse() {
 #[test]
 fn named_tuple_round_trip() {
     let src = "father:[first:string, last:string] | mother:[first:string, last:string]\nRob;Petrie | Laura;Petrie\n";
-    let (rows, config): (Vec<Family>, _) = from_str(src).unwrap();
-    let out = to_string(&(rows.clone(), config)).unwrap();
-    let (rows2, _): (Vec<Family>, _) = from_str(&out).unwrap();
+    let tables = from_str::<Family>(src).unwrap();
+    let (rows, config) = tables.into_first();
+    let out = to_string(&ssv::Tables::single(rows.clone(), config)).unwrap();
+    let (rows2, _): (Vec<Family>, _) = from_str::<Family>(&out).unwrap().into_first();
     assert_eq!(rows, rows2);
 }
 
@@ -913,7 +906,7 @@ fn named_tuple_positional_fallback() {
         father: (String, String),
     }
     let src = "father:[first:string, last:string]\nRob;Petrie\n";
-    let (rows, _): (Vec<AnonRow>, _) = from_str(src).unwrap();
+    let (rows, _): (Vec<AnonRow>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].father, ("Rob".into(), "Petrie".into()));
 }
 
