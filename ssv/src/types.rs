@@ -1,4 +1,5 @@
 use crate::{
+    config::Config,
     error::Error,
     escape::{check_no_remaining_delimiters, split_on, unescape},
 };
@@ -504,16 +505,18 @@ fn split_tuple_parts(s: &str) -> Vec<&str> {
 
 /// Convert a raw field value into a `Value` of the given type.
 ///
-/// `depth` is the index into `delimiters` to use for splitting composite types.
+/// `depth` is the index into `config.delimiters` to use for splitting composite types.
 /// Starts at 1 for top-level fields (depth 0 is the column delimiter).
 /// Both List and Tuple consume one delimiter level each.
 pub fn coerce(
     raw: &str,
     field_name: &str,
     ty: &FieldType,
-    delimiters: &[char],
+    config: &Config,
     depth: usize,
 ) -> Result<Value, Error> {
+    let delimiters = &config.delimiters;
+
     // StringEnum: validate before the empty-field short-circuit so that
     // empty fields are also checked against the allowed variants.
     if let FieldType::StringEnum(variants) = ty {
@@ -540,7 +543,7 @@ pub fn coerce(
         let value = if raw.trim().is_empty() {
             zero_value(base_ty)
         } else {
-            coerce(raw, field_name, base_ty, delimiters, depth)?
+            coerce(raw, field_name, base_ty, config, depth)?
         };
         check_numeric_range(
             &value,
@@ -589,64 +592,54 @@ pub fn coerce(
         FieldType::Int8 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i8>()
-                .map(Value::Int8)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "int8".into(),
-                })
+            let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int8")?;
+            i8::try_from(n).map(Value::Int8).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "int8".into(),
+            })
         }
         FieldType::Int16 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i16>()
-                .map(Value::Int16)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "int16".into(),
-                })
+            let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int16")?;
+            i16::try_from(n).map(Value::Int16).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "int16".into(),
+            })
         }
         FieldType::Int32 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i32>()
-                .map(Value::Int32)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "int".into(),
-                })
+            let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int")?;
+            i32::try_from(n).map(Value::Int32).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "int".into(),
+            })
         }
         FieldType::Int64 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i64>()
-                .map(Value::Int64)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "int64".into(),
-                })
+            let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int64")?;
+            i64::try_from(n).map(Value::Int64).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "int64".into(),
+            })
         }
         FieldType::Int128 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i128>()
-                .map(Value::Int128)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "int128".into(),
-                })
+            let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int128")?;
+            Ok(Value::Int128(n))
         }
         FieldType::UInt => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<usize>()
-                .map(Value::UInt)
-                .map_err(|_| Error::ConversionError {
+            let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint")?;
+            usize::try_from(n).map(Value::UInt).map_err(|_| Error::ConversionError {
                     field: field_name.to_string(),
                     value: raw.trim().to_string(),
                     expected: "uint".into(),
@@ -655,68 +648,50 @@ pub fn coerce(
         FieldType::UInt8 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<u8>()
-                .map(Value::UInt8)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "uint8".into(),
-                })
+            let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint8")?;
+            u8::try_from(n).map(Value::UInt8).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "uint8".into(),
+            })
         }
         FieldType::UInt16 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<u16>()
-                .map(Value::UInt16)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "uint16".into(),
-                })
+            let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint16")?;
+            u16::try_from(n).map(Value::UInt16).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "uint16".into(),
+            })
         }
         FieldType::UInt64 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<u64>()
-                .map(Value::UInt64)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "uint64".into(),
-                })
+            let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint64")?;
+            u64::try_from(n).map(Value::UInt64).map_err(|_| Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.trim().to_string(),
+                expected: "uint64".into(),
+            })
         }
         FieldType::UInt128 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<u128>()
-                .map(Value::UInt128)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "uint128".into(),
-                })
+            let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint128")?;
+            Ok(Value::UInt128(n))
         }
         FieldType::Float32 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<f32>()
-                .map(Value::Float32)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "float".into(),
-                })
+            let f = parse_float_val(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "float")?;
+            Ok(Value::Float32(f as f32))
         }
         FieldType::Float64 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<f64>()
-                .map(Value::Float64)
-                .map_err(|_| Error::ConversionError {
-                    field: field_name.to_string(),
-                    value: raw.trim().to_string(),
-                    expected: "float64".into(),
-                })
+            let f = parse_float_val(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "float64")?;
+            Ok(Value::Float64(f))
         }
         FieldType::Bool => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
@@ -741,7 +716,7 @@ pub fn coerce(
             let parts = split_on(raw.trim(), delimiters[depth]);
             parts
                 .iter()
-                .map(|p| coerce(p, field_name, elem_ty, delimiters, depth + 1))
+                .map(|p| coerce(p, field_name, elem_ty, config, depth + 1))
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::List)
         }
@@ -766,7 +741,7 @@ pub fn coerce(
                 .enumerate()
                 .map(|(i, ty)| {
                     let raw = parts.get(i).copied().unwrap_or("");
-                    coerce(raw.trim(), field_name, ty, delimiters, depth + 1)
+                    coerce(raw.trim(), field_name, ty, config, depth + 1)
                 })
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Tuple)
@@ -947,6 +922,172 @@ fn check_numeric_range(
         _ => {}
     }
     Ok(())
+}
+
+/// Strip numeric_separator and apply parenthetical_negatives to a raw numeric string.
+fn preprocess_numeric(s: &str, config: &Config) -> String {
+    let s = if let Some(sep) = config.numeric_separator {
+        s.replace(sep, "")
+    } else {
+        s.to_string()
+    };
+    let s = s.trim().to_string();
+    if config.parenthetical_negatives && s.starts_with('(') && s.ends_with(')') {
+        format!("-{}", &s[1..s.len() - 1])
+    } else {
+        s
+    }
+}
+
+/// Parse a preprocessed numeric string, returning `(is_negative, absolute_value)`.
+///
+/// Handles radix prefixes (`0b`, `0o`, `0x`), exponential notation (`1e3`),
+/// and plain decimal. The `numeric_separator` and `parenthetical_negatives`
+/// transformations must already have been applied by `preprocess_numeric`.
+fn parse_numeric_abs(
+    s: &str,
+    config: &Config,
+    field_name: &str,
+    raw: &str,
+    type_name: &str,
+) -> Result<(bool, u128), Error> {
+    let mk_err = || Error::ConversionError {
+        field: field_name.to_string(),
+        value: raw.to_string(),
+        expected: type_name.to_string(),
+    };
+    let mk_disabled = |kind: &str| Error::ConversionError {
+        field: field_name.to_string(),
+        value: raw.to_string(),
+        expected: format!("{} ({} numbers are disabled)", type_name, kind),
+    };
+
+    let (negative, unsigned_part) = if s.starts_with('-') {
+        (true, s[1..].trim_start())
+    } else {
+        (false, s)
+    };
+
+    let up_lower = unsigned_part.to_ascii_lowercase();
+
+    if up_lower.starts_with("0b") {
+        if config.disable_binary_numbers { return Err(mk_disabled("binary")); }
+        let n = u128::from_str_radix(&unsigned_part[2..], 2).map_err(|_| mk_err())?;
+        return Ok((negative, n));
+    }
+    if up_lower.starts_with("0o") {
+        if config.disable_octal_numbers { return Err(mk_disabled("octal")); }
+        let n = u128::from_str_radix(&unsigned_part[2..], 8).map_err(|_| mk_err())?;
+        return Ok((negative, n));
+    }
+    if up_lower.starts_with("0x") {
+        if config.disable_hex_numbers { return Err(mk_disabled("hex")); }
+        let n = u128::from_str_radix(&unsigned_part[2..], 16).map_err(|_| mk_err())?;
+        return Ok((negative, n));
+    }
+
+    // Exponential notation — 'e'/'E' can't appear in a radix literal, so safe to check here
+    if s.contains('e') || s.contains('E') {
+        if config.disable_exponential_numbers { return Err(mk_disabled("exponential")); }
+        let f: f64 = s.parse().map_err(|_| mk_err())?;
+        if f.fract() != 0.0 {
+            return Err(Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.to_string(),
+                expected: format!("{} (exponential value must be a whole number)", type_name),
+            });
+        }
+        let is_neg = f < 0.0;
+        let abs = f.abs();
+        if abs > u128::MAX as f64 { return Err(mk_err()); }
+        return Ok((is_neg, abs as u128));
+    }
+
+    // Plain decimal: parse the unsigned part so we can handle i128::MIN correctly
+    let n = unsigned_part.parse::<u128>().map_err(|_| mk_err())?;
+    Ok((negative, n))
+}
+
+fn parse_signed_int(
+    s: &str,
+    config: &Config,
+    field_name: &str,
+    raw: &str,
+    type_name: &str,
+) -> Result<i128, Error> {
+    let (negative, abs) = parse_numeric_abs(s, config, field_name, raw, type_name)?;
+    if negative {
+        // abs may equal 2^127 (i128::MIN), which overflows i128::MAX + 1 check
+        if abs > (i128::MAX as u128) + 1 {
+            return Err(Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.to_string(),
+                expected: type_name.to_string(),
+            });
+        }
+        Ok((abs as i128).wrapping_neg())
+    } else {
+        if abs > i128::MAX as u128 {
+            return Err(Error::ConversionError {
+                field: field_name.to_string(),
+                value: raw.to_string(),
+                expected: type_name.to_string(),
+            });
+        }
+        Ok(abs as i128)
+    }
+}
+
+fn parse_unsigned_int(
+    s: &str,
+    config: &Config,
+    field_name: &str,
+    raw: &str,
+    type_name: &str,
+) -> Result<u128, Error> {
+    let (negative, abs) = parse_numeric_abs(s, config, field_name, raw, type_name)?;
+    if negative {
+        return Err(Error::ConversionError {
+            field: field_name.to_string(),
+            value: raw.to_string(),
+            expected: type_name.to_string(),
+        });
+    }
+    Ok(abs)
+}
+
+/// Parse a preprocessed numeric string as f64, handling decimal_separator and
+/// exponential disable.
+fn parse_float_val(
+    s: &str,
+    config: &Config,
+    field_name: &str,
+    raw: &str,
+    type_name: &str,
+) -> Result<f64, Error> {
+    let mk_err = || Error::ConversionError {
+        field: field_name.to_string(),
+        value: raw.to_string(),
+        expected: type_name.to_string(),
+    };
+
+    if config.disable_exponential_numbers && (s.contains('e') || s.contains('E')) {
+        return Err(Error::ConversionError {
+            field: field_name.to_string(),
+            value: raw.to_string(),
+            expected: format!("{} (exponential notation is disabled)", type_name),
+        });
+    }
+
+    // Apply parenthetical negatives (already done by preprocess_numeric, but
+    // decimal_separator normalization must happen after stripping the separator).
+    let normalized = if config.decimal_separator != '.' {
+        s.replace(config.decimal_separator, ".")
+    } else {
+        s.to_string()
+    };
+
+    normalized.parse::<f64>().map_err(|_| mk_err())
 }
 
 fn zero_value(ty: &FieldType) -> Value {

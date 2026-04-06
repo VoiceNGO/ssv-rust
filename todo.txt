@@ -37,20 +37,20 @@ TYPES
 
 NUMERIC FORMATS
 ---------------
-[ ] Radix literals: 0b..., 0o..., 0x... (hex/oct/bin)
-[ ] Exponential notation: 1e3, 2.5e-4
-[ ] DISABLE_BINARY_NUMBERS parser comment
-[ ] DISABLE_OCTAL_NUMBERS parser comment
-[ ] DISABLE_HEX_NUMBERS parser comment
-[ ] DISABLE_RADIX_NUMBERS parser comment
-[ ] DISABLE_EXPONENTIAL_NUMBERS parser comment
-[ ] DECIMAL_SEPARATOR parser comment (change '.' to e.g. ',')
-[ ] NUMERIC_SEPARATOR parser comment (e.g. 1_000_000)
-[ ] PARENTHETICAL_NEGATIVES parser comment (e.g. (500) for -500)
+[x] Radix literals: 0b..., 0o..., 0x... (hex/oct/bin)
+[x] Exponential notation: 1e3, 2.5e-4
+[x] DISABLE_BINARY_NUMBERS parser comment
+[x] DISABLE_OCTAL_NUMBERS parser comment
+[x] DISABLE_HEX_NUMBERS parser comment
+[x] DISABLE_RADIX_NUMBERS parser comment
+[x] DISABLE_EXPONENTIAL_NUMBERS parser comment
+[x] DECIMAL_SEPARATOR parser comment (change '.' to e.g. ',')
+[x] NUMERIC_SEPARATOR parser comment (e.g. 1_000_000)
+[x] PARENTHETICAL_NEGATIVES parser comment (e.g. (500) for -500)
 
 FIELD FEATURES
 --------------
-[ ] Default values: fieldname:type=value (e.g. wins:int=0)
+[ ] Default values: fieldname:type=value (e.g. karma:int=20)
 [ ] Nullable fields: type? suffix
 [ ] NULL parser comment: #! NULL _ (set null character)
 [ ] Field aliases in nested types: [father:[string,string], mother:[string,string]]

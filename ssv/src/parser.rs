@@ -12,24 +12,16 @@ use crate::{
 ///
 /// Delimiter configuration is read from an optional `# DELIMITERS c1 c2 ...`
 /// comment line that must appear before the header. If absent, the default
-/// delimiters `['|', ';']` are used.
+/// delimiters `['|', ';']` are used. Other `#!` parser directives (e.g.
+/// `#! DISABLE_HEX_NUMBERS`) are also parsed before the header.
 pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
-    let (delimiters, header, data_lines) = split_header_and_data(src)?;
+    let (config, header, data_lines) = split_header_and_data(src)?;
 
-    let config = Config {
-        delimiters: delimiters.clone(),
-    };
-
-    // header_layout maps column index → Some(FieldDef) | None.
-    // None means the column is empty in the header (e.g. surrounding `|` in
-    // markdown-style tables). Data in a None column is a parse error.
-    let header_layout = parse_header(header, delimiters[0])?;
+    let header_layout = parse_header(header, config.delimiters[0])?;
     let n_header_cols = header_layout.len();
-
-    // Count of non-empty (real) header columns, for error messages.
     let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
 
-    let primary = delimiters[0];
+    let primary = config.delimiters[0];
     let mut rows: Vec<T> = Vec::new();
 
     for (line_idx, line) in data_lines {
@@ -37,7 +29,7 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
             continue;
         }
 
-        let raw_cols: Vec<&str> = split_on(line, delimiters[0]);
+        let raw_cols: Vec<&str> = split_on(line, config.delimiters[0]);
         let n_data_cols = raw_cols.len();
         let max_cols = n_header_cols.max(n_data_cols);
 
@@ -49,7 +41,6 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
 
             match header_col {
                 None => {
-                    // Empty header column: the corresponding data cell must also be empty.
                     if !data_val.is_empty() {
                         return Err(Error::TooManyFields {
                             row: line_idx,
@@ -59,7 +50,7 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
                     }
                 }
                 Some(def) => {
-                    let value = coerce(data_val, &def.name, &def.ty, &delimiters, 1)
+                    let value = coerce(data_val, &def.name, &def.ty, &config, 1)
                         .map_err(|e| e.with_field(&def.name))?;
                     pairs.push((def.name.as_str(), value));
                 }
@@ -74,8 +65,9 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
 
 fn split_header_and_data<'a>(
     src: &'a str,
-) -> Result<(Vec<char>, &'a str, Vec<(usize, &'a str)>), Error> {
-    let mut delimiters_opt: Option<Vec<char>> = None;
+) -> Result<(Config, &'a str, Vec<(usize, &'a str)>), Error> {
+    let mut config = Config::default();
+    let mut delimiters_set = false;
     let mut header: Option<&'a str> = None;
     let mut data: Vec<(usize, &'a str)> = Vec::new();
 
@@ -89,13 +81,18 @@ fn split_header_and_data<'a>(
 
         if trimmed.starts_with('#') {
             if header.is_none() {
-                if let Some(delims) = try_parse_delimiter_comment(trimmed)? {
-                    if delimiters_opt.is_some() {
+                let directive = strip_comment_prefix(trimmed);
+                if directive.starts_with("DELIMITERS") {
+                    let delims = parse_delimiter_directive(directive)?;
+                    if delimiters_set {
                         return Err(Error::InvalidHeader(
-                            "multiple # DELIMITERS lines are not allowed".into(),
+                            "multiple DELIMITERS lines are not allowed".into(),
                         ));
                     }
-                    delimiters_opt = Some(delims);
+                    config.delimiters = delims;
+                    delimiters_set = true;
+                } else {
+                    apply_parser_directive(directive, &mut config)?;
                 }
             }
             continue;
@@ -110,24 +107,22 @@ fn split_header_and_data<'a>(
 
     let header =
         header.ok_or_else(|| Error::InvalidHeader("document has no header line".into()))?;
-    let delimiters = delimiters_opt.unwrap_or_else(|| delimiters::DEFAULT_DELIMITERS.to_vec());
-
-    Ok((delimiters, header, data))
+    Ok((config, header, data))
 }
 
-/// Try to parse a `# DELIMITERS c1 c2 ...` comment line.
-/// Returns `Ok(None)` if the comment is not a DELIMITERS directive.
-/// Returns `Ok(Some(chars))` on success, or `Err` on a malformed directive.
-fn try_parse_delimiter_comment(line: &str) -> Result<Option<Vec<char>>, Error> {
-    // line starts with '#'
-    let rest = line[1..].trim_start();
-    if !rest.starts_with("DELIMITERS") {
-        return Ok(None);
-    }
-    let after = rest["DELIMITERS".len()..].trim_start();
+/// Strip leading `#` (and optional `!`) and whitespace from a comment line.
+fn strip_comment_prefix(line: &str) -> &str {
+    let rest = &line[1..]; // skip '#'
+    let rest = if rest.starts_with('!') { &rest[1..] } else { rest };
+    rest.trim_start()
+}
+
+/// Parse the `DELIMITERS c1 c2 ...` directive (called after stripping the `#[!]` prefix).
+fn parse_delimiter_directive(directive: &str) -> Result<Vec<char>, Error> {
+    let after = directive["DELIMITERS".len()..].trim_start();
     if after.is_empty() {
         return Err(Error::InvalidHeader(
-            "# DELIMITERS line has no delimiter characters".into(),
+            "DELIMITERS line has no delimiter characters".into(),
         ));
     }
     let chars: Vec<char> = after
@@ -137,7 +132,7 @@ fn try_parse_delimiter_comment(line: &str) -> Result<Option<Vec<char>>, Error> {
             let c = iter.next().unwrap();
             if iter.next().is_some() {
                 Err(Error::InvalidHeader(format!(
-                    "invalid token {:?} in # DELIMITERS line (each delimiter must be one character)",
+                    "invalid token {:?} in DELIMITERS line (each delimiter must be one character)",
                     token
                 )))
             } else {
@@ -147,7 +142,49 @@ fn try_parse_delimiter_comment(line: &str) -> Result<Option<Vec<char>>, Error> {
         .collect::<Result<Vec<_>, _>>()?;
 
     delimiters::validate(&chars)?;
-    Ok(Some(chars))
+    Ok(chars)
+}
+
+/// Apply a non-DELIMITERS parser directive to the config.
+/// Unknown directives are silently ignored per spec.
+fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Error> {
+    if directive == "DISABLE_BINARY_NUMBERS" {
+        config.disable_binary_numbers = true;
+    } else if directive == "DISABLE_OCTAL_NUMBERS" {
+        config.disable_octal_numbers = true;
+    } else if directive == "DISABLE_HEX_NUMBERS" {
+        config.disable_hex_numbers = true;
+    } else if directive == "DISABLE_RADIX_NUMBERS" {
+        config.disable_binary_numbers = true;
+        config.disable_octal_numbers = true;
+        config.disable_hex_numbers = true;
+    } else if directive == "DISABLE_EXPONENTIAL_NUMBERS" {
+        config.disable_exponential_numbers = true;
+    } else if directive.starts_with("DECIMAL_SEPARATOR") {
+        let rest = directive["DECIMAL_SEPARATOR".len()..].trim();
+        config.decimal_separator = parse_single_char(rest, "DECIMAL_SEPARATOR")?;
+    } else if directive.starts_with("NUMERIC_SEPARATOR") {
+        let rest = directive["NUMERIC_SEPARATOR".len()..].trim();
+        config.numeric_separator = Some(parse_single_char(rest, "NUMERIC_SEPARATOR")?);
+    } else if directive == "PARENTHETICAL_NEGATIVES" {
+        config.parenthetical_negatives = true;
+    }
+    // Unknown directives silently ignored per spec
+    Ok(())
+}
+
+fn parse_single_char(s: &str, directive: &str) -> Result<char, Error> {
+    let mut chars = s.chars();
+    let c = chars.next().ok_or_else(|| {
+        Error::InvalidHeader(format!("{} requires a character argument", directive))
+    })?;
+    if chars.next().is_some() {
+        return Err(Error::InvalidHeader(format!(
+            "{} argument must be a single character",
+            directive
+        )));
+    }
+    Ok(c)
 }
 
 /// Returns true if a line consists solely of the primary delimiter, whitespace,
@@ -162,7 +199,7 @@ fn is_markdown_separator(line: &str, primary_delimiter: char) -> bool {
 }
 
 pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
-    let (delimiters, header_line, _) = split_header_and_data(src)?;
-    let layout = parse_header(header_line, delimiters[0])?;
+    let (config, header_line, _) = split_header_and_data(src)?;
+    let layout = parse_header(header_line, config.delimiters[0])?;
     Ok(layout.into_iter().flatten().collect())
 }
