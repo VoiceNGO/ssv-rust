@@ -1,4 +1,5 @@
 use crate::delimiters::DEFAULT_DELIMITERS;
+use crate::types::FieldType;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -30,6 +31,10 @@ pub struct Config {
     /// so that type annotations (defaults, nullable markers, etc.) are preserved
     /// exactly rather than re-generated from the Rust type.
     pub header: Vec<(String, String)>,
+
+    /// Type aliases declared via `#! TYPE name = [T1, T2]` or `#! TYPE name = primtype`.
+    /// Accumulated in document order; later aliases may reference earlier ones.
+    pub type_aliases: Vec<(String, FieldType)>,
 }
 
 impl Default for Config {
@@ -47,6 +52,7 @@ impl Default for Config {
             escape_char: '\\',
             disable_markdown_support: false,
             header: Vec::new(),
+            type_aliases: Vec::new(),
         }
     }
 }

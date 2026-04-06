@@ -466,3 +466,204 @@ fn string_enum_whitespace_trimmed_in_variants() {
         FieldType::StringEnum(vec!["Red".into(), "Green".into()])
     );
 }
+
+// ── Field aliases in tuples ───────────────────────────────────────────────────
+
+#[test]
+fn tuple_field_alias_simple() {
+    // [name:string, age:int] should parse identically to [string, int]
+    assert_eq!(
+        ok("[name:string, age:int]"),
+        FieldType::Tuple(vec![FieldType::String, FieldType::Int32])
+    );
+}
+
+#[test]
+fn tuple_field_alias_nested() {
+    // [father:[string, string], mother:[string, string]]
+    let inner = FieldType::Tuple(vec![FieldType::String, FieldType::String]);
+    assert_eq!(
+        ok("[father:[string, string], mother:[string, string]]"),
+        FieldType::Tuple(vec![inner.clone(), inner])
+    );
+}
+
+#[test]
+fn tuple_field_alias_mixed_with_unnamed() {
+    // Only some elements have aliases — should still parse fine.
+    assert_eq!(
+        ok("[x:int, string]"),
+        FieldType::Tuple(vec![FieldType::Int32, FieldType::String])
+    );
+}
+
+#[test]
+fn tuple_field_alias_with_list_element() {
+    // [tags:string[], count:int]
+    assert_eq!(
+        ok("[tags:string[], count:int]"),
+        FieldType::Tuple(vec![
+            FieldType::List(Box::new(FieldType::String)),
+            FieldType::Int32,
+        ])
+    );
+}
+
+#[test]
+fn tuple_field_alias_end_to_end() {
+    // Full round-trip through the parser with aliased tuple fields.
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        parents: (String, String),
+    }
+    impl FromRow for Row {
+        fn from_row(fields: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            let mut parents = (String::new(), String::new());
+            for (k, v) in fields {
+                if *k == "parents" {
+                    let elems = v.as_tuple()?;
+                    parents = (
+                        elems[0].as_string()?.to_string(),
+                        elems[1].as_string()?.to_string(),
+                    );
+                }
+            }
+            Ok(Row { parents })
+        }
+    }
+    let src = "parents:[father:string, mother:string]\nRob;Laura";
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].parents, ("Rob".into(), "Laura".into()));
+}
+
+// ── Type aliases (#! TYPE) ────────────────────────────────────────────────────
+
+#[test]
+fn type_alias_simple_tuple() {
+    // #! TYPE name = [string, string] — alias expands to a tuple.
+    let src = "#! TYPE name = [string, string]\nname:name\nAlice;Bob";
+
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        name: (String, String),
+    }
+    impl FromRow for Row {
+        fn from_row(fields: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            let mut name = (String::new(), String::new());
+            for (k, v) in fields {
+                if *k == "name" {
+                    let e = v.as_tuple()?;
+                    name = (e[0].as_string()?.to_string(), e[1].as_string()?.to_string());
+                }
+            }
+            Ok(Row { name })
+        }
+    }
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, ("Alice".into(), "Bob".into()));
+}
+
+#[test]
+fn type_alias_chained() {
+    // Second alias references the first.
+    // quad = [pair, pair], pair = [string, string]
+    // Outer tuple splits on ; (depth 1), inner on : (depth 2).
+    let src = "#! DELIMITERS | ; :\n#! TYPE pair = [string, string]\n#! TYPE quad = [pair, pair]\nq:quad\na:b;c:d";
+
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        q: Vec<ssv::types::Value>,
+    }
+    impl FromRow for Row {
+        fn from_row(fields: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            let mut q = vec![];
+            for (k, v) in fields {
+                if *k == "q" {
+                    q = v.as_tuple()?.to_vec();
+                }
+            }
+            Ok(Row { q })
+        }
+    }
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    // quad is ([string,string], [string,string])
+    assert_eq!(rows[0].q.len(), 2);
+    assert_eq!(rows[0].q[0].as_tuple().unwrap().len(), 2);
+}
+
+#[test]
+fn type_alias_used_as_list_element() {
+    // alias[] — list of the aliased type.
+    // List splits on ; (depth 1), each pair-tuple splits on : (depth 2).
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        names: Vec<ssv::types::Value>,
+    }
+    impl FromRow for Row {
+        fn from_row(fields: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            let mut names = vec![];
+            for (k, v) in fields {
+                if *k == "names" {
+                    names = v.as_list()?.to_vec();
+                }
+            }
+            Ok(Row { names })
+        }
+    }
+    let src = "#! DELIMITERS | ; :\n#! TYPE pair = [string, string]\nnames:pair[]\na:b;c:d";
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].names.len(), 2);
+}
+
+#[test]
+fn type_alias_duplicate_is_error() {
+    let src = "#! TYPE name = string\n#! TYPE name = int\nn:name\nfoo";
+    #[derive(Debug)]
+    struct Dummy;
+    impl FromRow for Dummy {
+        fn from_row(_: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            Ok(Dummy)
+        }
+    }
+    let result: Result<(Vec<Dummy>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn type_alias_unknown_base_is_error() {
+    let src = "#! TYPE bad = nonexistent\nn:bad\nfoo";
+    #[derive(Debug)]
+    struct Dummy;
+    impl FromRow for Dummy {
+        fn from_row(_: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            Ok(Dummy)
+        }
+    }
+    let result: Result<(Vec<Dummy>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn type_alias_with_field_alias_in_tuple() {
+    // Alias that uses field-aliased tuple notation.
+    let src = "#! TYPE person = [first:string, last:string]\np:person\nJohn;Doe";
+
+    #[derive(Debug, PartialEq)]
+    struct Row {
+        p: (String, String),
+    }
+    impl FromRow for Row {
+        fn from_row(fields: &[(&str, ssv::types::Value)]) -> Result<Self, Error> {
+            let mut p = (String::new(), String::new());
+            for (k, v) in fields {
+                if *k == "p" {
+                    let e = v.as_tuple()?;
+                    p = (e[0].as_string()?.to_string(), e[1].as_string()?.to_string());
+                }
+            }
+            Ok(Row { p })
+        }
+    }
+    let (rows, _): (Vec<Row>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].p, ("John".into(), "Doe".into()));
+}

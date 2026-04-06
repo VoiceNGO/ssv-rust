@@ -309,13 +309,44 @@ fn validate_range_bounds(
     Ok(())
 }
 
-/// Parse a type expression from the header. Handles:
-///   string, int, float, bool
-///   string[], int[], ...
-///   [string, int, bool[], ...]
+/// Parse a type expression from the header (no aliases).
 pub fn parse_type(src: &str) -> Result<FieldType, Error> {
+    parse_type_with_aliases(src, &[])
+}
+
+/// Parse a type expression, resolving named type aliases.
+/// `aliases` is the list of `(name, FieldType)` pairs accumulated so far.
+pub fn parse_type_with_aliases(
+    src: &str,
+    aliases: &[(String, FieldType)],
+) -> Result<FieldType, Error> {
     let s = src.trim();
-    parse_type_inner(s)
+    parse_type_inner(s, aliases)
+}
+
+/// Strip an optional field-alias prefix (`identifier:`) from a tuple element.
+/// e.g. `"father:[string, string]"` → `"[string, string]"`, `"int"` → `"int"`.
+fn strip_field_alias(s: &str) -> &str {
+    let mut chars = s.char_indices().peekable();
+    let mut end = 0usize;
+    // Consume identifier characters.
+    while let Some((i, c)) = chars.peek() {
+        if c.is_alphanumeric() || *c == '_' {
+            end = i + c.len_utf8();
+            chars.next();
+        } else {
+            break;
+        }
+    }
+    // An identifier followed immediately by ':' means there is an alias.
+    if end > 0 {
+        if let Some((i, ':')) = chars.next() {
+            if i == end {
+                return &s[end + 1..];
+            }
+        }
+    }
+    s
 }
 
 fn validate_brackets(s: &str) -> Result<(), Error> {
@@ -344,7 +375,7 @@ fn validate_brackets(s: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
+fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldType, Error> {
     validate_brackets(s)?;
 
     // List MUST be checked before Tuple: `[string, int][]` ends with `[]`
@@ -356,7 +387,7 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
                 "list element type is missing (e.g. use 'int[]' not '[]')".into(),
             ));
         }
-        let elem = parse_type_inner(inner)?;
+        let elem = parse_type_inner(inner, aliases)?;
         return Ok(FieldType::List(Box::new(elem)));
     }
 
@@ -371,7 +402,10 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         let parts = split_tuple_parts(inner);
         let types = parts
             .iter()
-            .map(|p| parse_type_inner(p.trim()))
+            .map(|p| {
+                let p_stripped = strip_field_alias(p.trim());
+                parse_type_inner(p_stripped.trim(), aliases)
+            })
             .collect::<Result<Vec<_>, _>>()?;
         return Ok(FieldType::Tuple(types));
     }
@@ -456,7 +490,7 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
                         Some(hi.to_string())
                     };
                     // Validate that bounds parse as numbers (fail early at header parse time)
-                    let base_ty = parse_type_inner(base_str)?;
+                    let base_ty = parse_type_inner(base_str, aliases)?;
                     validate_range_bounds(&base_ty, min_str.as_deref(), max_str.as_deref(), s)?;
                     return Ok(FieldType::Ranged(Box::new(base_ty), min_str, max_str));
                 } else {
@@ -471,7 +505,7 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
 
     // Nullable: `type?` — the `?` is the very last character after the full type expr.
     if s.ends_with('?') {
-        let inner = parse_type_inner(&s[..s.len() - 1])?;
+        let inner = parse_type_inner(&s[..s.len() - 1], aliases)?;
         return Ok(FieldType::Nullable(Box::new(inner)));
     }
 
@@ -492,7 +526,13 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         "float32" => Ok(FieldType::Float32),
         "float64" => Ok(FieldType::Float64),
         "bool" => Ok(FieldType::Bool),
-        other => Err(Error::UnknownType(other.to_string())),
+        other => {
+            // Check type aliases before giving up.
+            if let Some((_, ty)) = aliases.iter().find(|(name, _)| name == other) {
+                return Ok(ty.clone());
+            }
+            Err(Error::UnknownType(other.to_string()))
+        }
     }
 }
 

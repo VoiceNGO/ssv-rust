@@ -5,7 +5,7 @@ use crate::{
     escape::split_on,
     header::{FieldDef, parse_header},
     traits::FromRow,
-    types::{Value, coerce},
+    types::{Value, coerce, parse_type_with_aliases},
 };
 
 /// Parse SSV text into a `(Vec<T>, Config)`.
@@ -18,7 +18,7 @@ use crate::{
 pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     let (mut config, header, data_lines) = split_header_and_data(src)?;
 
-    let (header_layout, raw_cols) = parse_header(header, config.delimiters[0])?;
+    let (header_layout, raw_cols) = parse_header(header, config.delimiters[0], &config.type_aliases)?;
     config.header = raw_cols;
     let n_header_cols = header_layout.len();
     let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
@@ -206,6 +206,28 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
         config.escape_char = ec;
     } else if directive == "DISABLE-MARKDOWN-SUPPORT" {
         config.disable_markdown_support = true;
+    } else if directive.starts_with("TYPE") {
+        let rest = directive["TYPE".len()..].trim();
+        let eq_pos = rest.find('=').ok_or_else(|| {
+            Error::InvalidHeader(
+                "TYPE directive requires '=' separator: #! TYPE name = type".into(),
+            )
+        })?;
+        let alias_name = rest[..eq_pos].trim().to_string();
+        let type_expr = rest[eq_pos + 1..].trim();
+        if alias_name.is_empty() {
+            return Err(Error::InvalidHeader(
+                "TYPE directive requires a non-empty alias name".into(),
+            ));
+        }
+        if config.type_aliases.iter().any(|(n, _)| n == &alias_name) {
+            return Err(Error::InvalidHeader(format!(
+                "type alias {:?} is already defined",
+                alias_name
+            )));
+        }
+        let ty = parse_type_with_aliases(type_expr, &config.type_aliases)?;
+        config.type_aliases.push((alias_name, ty));
     }
     // Unknown directives silently ignored per spec
     Ok(())
@@ -238,6 +260,6 @@ fn is_markdown_separator(line: &str, primary_delimiter: char) -> bool {
 
 pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
     let (config, header_line, _) = split_header_and_data(src)?;
-    let (layout, _) = parse_header(header_line, config.delimiters[0])?;
+    let (layout, _) = parse_header(header_line, config.delimiters[0], &config.type_aliases)?;
     Ok(layout.into_iter().flatten().collect())
 }

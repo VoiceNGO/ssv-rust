@@ -53,13 +53,13 @@ FIELD FEATURES
 [x] Default values: fieldname:type=value (e.g. karma:int=20)
 [x] Nullable fields: type? suffix
 [x] NULL parser comment: #! NULL _ (set null character)
-[ ] Field aliases in nested types: [father:[string,string], mother:[string,string]]
+[x] Field aliases in nested types: [father:[string,string], mother:[string,string]]
 
 PARSER COMMENTS (#! syntax)
 ----------------------------
 [x] #! DELIMITERS — #! only for directives; bare # is always a pure comment
-[ ] #! TYPE alias = [T1, T2]   — type aliases
-[ ] #! TYPE alias = /regex/    — custom regex types
+[x] #! TYPE alias = [T1, T2]   — type aliases
+[ ] #! TYPE alias = /regex/    — custom regex types -- Ask for clarification before implementing this task
 [ ] #! TABLE name              — named tables / multiple tables in one file -- Ask for clarification before implementing this task
 [ ] ISOLATED_TABLES            — reset all settings between tables
 [x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
