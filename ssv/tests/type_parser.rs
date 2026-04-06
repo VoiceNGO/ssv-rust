@@ -388,3 +388,81 @@ fn numeric_range_negative_bounds() {
     assert_eq!(rows[1].n, 0);
     assert_eq!(rows[2].n, 50);
 }
+
+// ── string[A,B,C] enum ────────────────────────────────────────────────────────
+
+#[test]
+fn string_enum_parse_three_variants() {
+    assert_eq!(
+        ok("string[Red, Green, Blue]"),
+        FieldType::StringEnum(vec!["Red".into(), "Green".into(), "Blue".into()])
+    );
+}
+
+#[test]
+fn string_enum_parse_single_variant() {
+    assert_eq!(
+        ok("string[only]"),
+        FieldType::StringEnum(vec!["only".into()])
+    );
+}
+
+#[test]
+fn string_enum_parse_no_spaces() {
+    assert_eq!(
+        ok("string[a,b,c]"),
+        FieldType::StringEnum(vec!["a".into(), "b".into(), "c".into()])
+    );
+}
+
+#[test]
+fn string_enum_empty_variant_is_error() {
+    err("string[a,,b]");
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct ColorRow {
+    name: String,
+    color: String,
+}
+
+#[test]
+fn string_enum_valid_value() {
+    let src = "name:string | color:string[Red, Green, Blue]\nalice | Red\nbob | Green\n";
+    let (rows, _): (Vec<ColorRow>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].color, "Red");
+    assert_eq!(rows[1].color, "Green");
+}
+
+#[test]
+fn string_enum_invalid_value_is_error() {
+    let src = "name:string | color:string[Red, Green, Blue]\nalice | Purple\n";
+    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn string_enum_as_list() {
+    // string[A,B][] — a list of enum strings
+    assert_eq!(
+        ok("string[a,b][]"),
+        FieldType::List(Box::new(FieldType::StringEnum(vec!["a".into(), "b".into()])))
+    );
+}
+
+#[test]
+fn string_enum_empty_field_not_in_enum_is_error() {
+    // Empty field produces "" which is not in [Red, Green, Blue]
+    let src = "name:string | color:string[Red, Green, Blue]\nalice\n";
+    let result: Result<(Vec<ColorRow>, _), Error> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn string_enum_whitespace_trimmed_in_variants() {
+    // Variants should be trimmed — "Red" not " Red"
+    assert_eq!(
+        ok("string[ Red , Green ]"),
+        FieldType::StringEnum(vec!["Red".into(), "Green".into()])
+    );
+}

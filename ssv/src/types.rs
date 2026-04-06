@@ -8,6 +8,7 @@ use crate::{
 pub enum FieldType {
     String,
     StringBounded(Option<usize>, Option<usize>),
+    StringEnum(Vec<std::string::String>),
     Int8,
     Int16,
     Int32,
@@ -403,6 +404,25 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         }
     }
 
+    // String enum: string[A, B, C]
+    if s.starts_with("string[") && s.ends_with(']') {
+        let inner = &s["string[".len()..s.len() - 1];
+        if inner.is_empty() {
+            return Err(Error::InvalidHeader(
+                "string enum must have at least one variant (e.g. string[Red, Green, Blue])".into(),
+            ));
+        }
+        let variants: Vec<std::string::String> =
+            inner.split(',').map(|v| v.trim().to_string()).collect();
+        if variants.iter().any(|v| v.is_empty()) {
+            return Err(Error::InvalidHeader(format!(
+                "string enum {:?} contains an empty variant",
+                s
+            )));
+        }
+        return Ok(FieldType::StringEnum(variants));
+    }
+
     // Numeric range: int8(-100..100), uint8(0..100), float(0.0..1.0), etc.
     if let Some(paren) = s.find('(') {
         if s.ends_with(')') && !s.starts_with("string") {
@@ -494,6 +514,26 @@ pub fn coerce(
     delimiters: &[char],
     depth: usize,
 ) -> Result<Value, Error> {
+    // StringEnum: validate before the empty-field short-circuit so that
+    // empty fields are also checked against the allowed variants.
+    if let FieldType::StringEnum(variants) = ty {
+        let remaining = &delimiters[depth.min(delimiters.len())..];
+        check_no_remaining_delimiters(raw, field_name, remaining)?;
+        let s = if raw.trim().is_empty() {
+            std::string::String::new()
+        } else {
+            unescape(raw, delimiters)?
+        };
+        if !variants.iter().any(|v| v == &s) {
+            return Err(Error::ConversionError {
+                field: field_name.to_string(),
+                value: s,
+                expected: format!("one of [{}]", variants.join(", ")),
+            });
+        }
+        return Ok(Value::String(s));
+    }
+
     // Ranged types are handled before the empty-field short-circuit so that
     // the zero value of the base type is still validated against the range.
     if let FieldType::Ranged(base_ty, min_str, max_str) = ty {
@@ -731,8 +771,9 @@ pub fn coerce(
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Tuple)
         }
-        // Ranged is handled at the top of `coerce` before this match is reached.
+        // Ranged and StringEnum are handled at the top of `coerce` before this match is reached.
         FieldType::Ranged(..) => unreachable!("Ranged handled above"),
+        FieldType::StringEnum(..) => unreachable!("StringEnum handled above"),
     }
 }
 
@@ -912,6 +953,7 @@ fn zero_value(ty: &FieldType) -> Value {
     match ty {
         FieldType::String => Value::String(String::new()),
         FieldType::StringBounded(_, _) => Value::String(String::new()),
+        FieldType::StringEnum(_) => unreachable!("StringEnum empty case handled in coerce"),
         FieldType::Int8 => Value::Int8(0),
         FieldType::Int16 => Value::Int16(0),
         FieldType::Int32 => Value::Int32(0),

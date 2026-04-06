@@ -46,6 +46,7 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
 fn type_to_str(ty: &FieldType) -> String {
     match ty {
         FieldType::String => "string".into(),
+        FieldType::StringEnum(variants) => format!("string[{}]", variants.join(", ")),
         FieldType::StringBounded(min, max) => match (min, max) {
             (Some(n), Some(m)) if n == m => format!("string({})", n),
             (Some(n), Some(m)) => format!("string({}..{})", n, m),
