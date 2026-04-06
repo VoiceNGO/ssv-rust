@@ -17,6 +17,12 @@ use crate::{
 ///
 /// In isolated-tables mode every table is self-contained: each table emits all
 /// of its own directives regardless of what the previous table declared.
+///
+/// Preserved comments (bare `#` lines and blank lines collected during parsing)
+/// are re-emitted in their original positions: `pre_comments` before the table
+/// header, `inline_comments` before their associated data rows, and
+/// `trailing_comments` (plus any inline comments whose row no longer exists)
+/// after the last row.
 pub fn serialize_tables<T: ToRow>(tables: &Tables<T>) -> String {
     let mut out = String::new();
     let n = tables.tables.len();
@@ -32,6 +38,11 @@ pub fn serialize_tables<T: ToRow>(tables: &Tables<T>) -> String {
         };
         let is_first = i == 0;
 
+        // Pre-table comments (before the TABLE marker and directives).
+        for c in &table.pre_comments {
+            emit_comment_line(&mut out, c);
+        }
+
         // TABLE marker
         if n > 1 || table.name.is_some() {
             match &table.name {
@@ -45,13 +56,28 @@ pub fn serialize_tables<T: ToRow>(tables: &Tables<T>) -> String {
         }
 
         out.push_str(&emit_directives(&table.config, &baseline, is_first));
-        out.push_str(&serialize_table_body(&table.rows, &table.config));
+        out.push_str(&serialize_table_body(
+            &table.rows,
+            &table.config,
+            &table.inline_comments,
+            &table.trailing_comments,
+        ));
     }
 
     out
 }
 
 // ── Internal helpers ──────────────────────────────────────────────────────────
+
+/// Emit a single preserved comment or blank line.
+fn emit_comment_line(out: &mut String, line: &str) {
+    if line.is_empty() {
+        out.push('\n');
+    } else {
+        out.push_str(line);
+        out.push('\n');
+    }
+}
 
 /// Emit only the config directives that differ from `baseline`.
 /// `is_first` causes `#! DELIMITERS` to always be emitted (file should be
@@ -142,8 +168,13 @@ fn emit_directives(config: &Config, baseline: &Config, is_first: bool) -> String
     out
 }
 
-/// Serialize header + data rows for one table.
-fn serialize_table_body<T: ToRow>(rows: &[T], config: &Config) -> String {
+/// Serialize header + data rows for one table, interleaving preserved comments.
+fn serialize_table_body<T: ToRow>(
+    rows: &[T],
+    config: &Config,
+    inline_comments: &std::collections::BTreeMap<usize, Vec<String>>,
+    trailing_comments: &[String],
+) -> String {
     let col_sep = format!(" {} ", config.delimiters[0]);
     let mut out = String::new();
 
@@ -165,12 +196,34 @@ fn serialize_table_body<T: ToRow>(rows: &[T], config: &Config) -> String {
     out.push_str(&header_line);
     out.push('\n');
 
-    // Data rows.
-    for row in rows {
+    // Data rows, with preserved inline comments before each row.
+    for (row_idx, row) in rows.iter().enumerate() {
+        if let Some(comments) = inline_comments.get(&row_idx) {
+            for c in comments {
+                emit_comment_line(&mut out, c);
+            }
+        }
+
         let values = row.to_row();
         let field_strs: Vec<String> = values.iter().map(|v| value_to_str(v, config, 1)).collect();
         out.push_str(&field_strs.join(&col_sep));
         out.push('\n');
+    }
+
+    // Leftover inline comments whose row index is beyond the current row count
+    // (e.g. rows were deleted after parsing).
+    let n_rows = rows.len();
+    for (&key, comments) in inline_comments.iter() {
+        if key >= n_rows {
+            for c in comments {
+                emit_comment_line(&mut out, c);
+            }
+        }
+    }
+
+    // Trailing comments (after the last data row).
+    for c in trailing_comments {
+        emit_comment_line(&mut out, c);
     }
 
     out

@@ -79,7 +79,7 @@ API / MISC
 ----------
 [x] Remove serialize_rows() from serializer.rs and update the two tests in
     parser_directives.rs that call it directly to use to_string(&Tables::single(...)) instead
-[ ] Preserve comments during serialize/round-trip:
+[x] Preserve comments during serialize/round-trip:
     - Redundant config directives are already suppressed across tables (done)
     - Comments should be "attached" to tables.  Every comment or empty line that comes before a table should be added to the table's "comments" metadata
     - Comments within a table's data should be tied to a row #

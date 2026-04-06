@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::{
     config::Config,
@@ -32,51 +32,84 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<Tables<T>, Error> {
         let n_header_cols = header_layout.len();
         let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
         let primary = config.delimiters[0];
+
         let mut rows: Vec<T> = Vec::new();
+        let mut inline_comments: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+        let mut trailing_comments: Vec<String> = Vec::new();
+        let mut pending: Vec<String> = Vec::new();
+        let mut row_idx: usize = 0;
 
-        for (line_idx, line) in raw.data_lines {
-            if !config.disable_markdown_support && is_markdown_separator(line, primary) {
-                continue;
-            }
+        for event in raw.events {
+            match event {
+                RawEvent::Comment(s) => pending.push(s),
+                RawEvent::Data(line_idx, line) => {
+                    if !config.disable_markdown_support
+                        && is_markdown_separator(line, primary)
+                    {
+                        // Markdown separators are silently discarded; pending
+                        // comments stay buffered for the next real data row.
+                        continue;
+                    }
 
-            let row_cols: Vec<&str> = split_on(line, config.delimiters[0], &config);
-            let n_data_cols = row_cols.len();
-            let max_cols = n_header_cols.max(n_data_cols);
-            let mut pairs: Vec<(&str, Value)> = Vec::with_capacity(n_real_fields);
+                    // Flush pending comments to the upcoming row.
+                    if !pending.is_empty() {
+                        inline_comments.insert(row_idx, std::mem::take(&mut pending));
+                    }
 
-            for i in 0..max_cols {
-                let header_col = header_layout.get(i).and_then(|o| o.as_ref());
-                let data_val = row_cols.get(i).map(|s: &&str| s.trim()).unwrap_or("");
+                    let row_cols: Vec<&str> = split_on(line, config.delimiters[0], &config);
+                    let n_data_cols = row_cols.len();
+                    let max_cols = n_header_cols.max(n_data_cols);
+                    let mut pairs: Vec<(&str, Value)> = Vec::with_capacity(n_real_fields);
 
-                match header_col {
-                    None => {
-                        if !data_val.is_empty() {
-                            return Err(Error::TooManyFields {
-                                row: line_idx,
-                                expected: n_real_fields,
-                                got: n_data_cols,
-                            });
+                    for i in 0..max_cols {
+                        let header_col = header_layout.get(i).and_then(|o| o.as_ref());
+                        let data_val = row_cols.get(i).map(|s: &&str| s.trim()).unwrap_or("");
+
+                        match header_col {
+                            None => {
+                                if !data_val.is_empty() {
+                                    return Err(Error::TooManyFields {
+                                        row: line_idx,
+                                        expected: n_real_fields,
+                                        got: n_data_cols,
+                                    });
+                                }
+                            }
+                            Some(def) => {
+                                let effective_raw = if data_val.is_empty() {
+                                    def.default.as_deref().unwrap_or(data_val)
+                                } else {
+                                    data_val
+                                };
+                                let value =
+                                    coerce(effective_raw, &def.name, &def.ty, &config, 1)
+                                        .map_err(|e| e.with_field(&def.name))?;
+                                pairs.push((def.name.as_str(), value));
+                            }
                         }
                     }
-                    Some(def) => {
-                        let effective_raw = if data_val.is_empty() {
-                            def.default.as_deref().unwrap_or(data_val)
-                        } else {
-                            data_val
-                        };
-                        let value = coerce(effective_raw, &def.name, &def.ty, &config, 1)
-                            .map_err(|e| e.with_field(&def.name))?;
-                        pairs.push((def.name.as_str(), value));
-                    }
+
+                    rows.push(T::from_row(&pairs)?);
+                    row_idx += 1;
                 }
             }
+        }
 
-            rows.push(T::from_row(&pairs)?);
+        // Any remaining pending comments go to trailing_comments.
+        if !pending.is_empty() {
+            trailing_comments = pending;
         }
 
         let name = raw.name.clone();
         let idx = tables.len();
-        tables.push(Table { name: raw.name, rows, config });
+        tables.push(Table {
+            name: raw.name,
+            rows,
+            config,
+            pre_comments: raw.pre_comments,
+            inline_comments,
+            trailing_comments,
+        });
         if let Some(n) = name {
             named.insert(n, idx);
         }
@@ -87,20 +120,32 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<Tables<T>, Error> {
 
 // ── Raw table splitting ───────────────────────────────────────────────────────
 
+/// An event within a table's data section.
+enum RawEvent<'a> {
+    /// A data row: `(source_line_number, raw_line_text)`.
+    Data(usize, &'a str),
+    /// A bare `#` comment or blank line, stored for round-trip preservation.
+    /// Empty string represents a blank line; otherwise the full comment text.
+    Comment(String),
+}
+
 struct RawTable<'a> {
     name: Option<String>,
     config: Config,
     header: &'a str,
-    data_lines: Vec<(usize, &'a str)>,
+    /// Comments and blank lines that appeared before the header line.
+    pre_comments: Vec<String>,
+    /// Ordered events (comments and data lines) after the header.
+    events: Vec<RawEvent<'a>>,
 }
 
 /// Split the source into one or more raw table segments.
 fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
-    // Current table being accumulated.
     let mut current_config = Config::default();
     let mut current_name: Option<String> = None;
     let mut current_header: Option<&str> = None;
-    let mut current_data: Vec<(usize, &str)> = Vec::new();
+    let mut current_pre_comments: Vec<String> = Vec::new();
+    let mut current_events: Vec<RawEvent<'_>> = Vec::new();
     let mut results: Vec<RawTable<'_>> = Vec::new();
 
     for (idx, raw_line) in src.lines().enumerate() {
@@ -108,6 +153,12 @@ fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
         let trimmed = raw_line.trim();
 
         if trimmed.is_empty() {
+            // Blank line: preserve for round-trip.
+            if current_header.is_none() {
+                current_pre_comments.push(String::new());
+            } else {
+                current_events.push(RawEvent::Comment(String::new()));
+            }
             continue;
         }
 
@@ -117,14 +168,19 @@ fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
 
                 if current_header.is_none() {
                     // Pre-header directive: apply to current table's config.
-                    apply_pre_header_directive(directive, &mut current_config, &mut current_name)?;
+                    apply_pre_header_directive(
+                        directive,
+                        &mut current_config,
+                        &mut current_name,
+                    )?;
                 } else {
                     // Post-header directive: finalize current table and start a new one.
                     results.push(RawTable {
                         name: current_name.take(),
                         config: current_config.clone(),
                         header: current_header.take().unwrap(),
-                        data_lines: std::mem::take(&mut current_data),
+                        pre_comments: std::mem::take(&mut current_pre_comments),
+                        events: std::mem::take(&mut current_events),
                     });
 
                     // Prepare next table's config.
@@ -140,10 +196,20 @@ fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
                     current_name = None;
 
                     // Apply the triggering directive to the new table's config.
-                    apply_pre_header_directive(directive, &mut current_config, &mut current_name)?;
+                    apply_pre_header_directive(
+                        directive,
+                        &mut current_config,
+                        &mut current_name,
+                    )?;
+                }
+            } else {
+                // Bare `#` comment: preserve for round-trip.
+                if current_header.is_none() {
+                    current_pre_comments.push(trimmed.to_string());
+                } else {
+                    current_events.push(RawEvent::Comment(trimmed.to_string()));
                 }
             }
-            // Bare `#` comments are always ignored.
             continue;
         }
 
@@ -151,7 +217,7 @@ fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
         if current_header.is_none() {
             current_header = Some(raw_line);
         } else {
-            current_data.push((line_no, raw_line));
+            current_events.push(RawEvent::Data(line_no, raw_line));
         }
     }
 
@@ -161,7 +227,8 @@ fn split_tables(src: &str) -> Result<Vec<RawTable<'_>>, Error> {
             name: current_name,
             config: current_config,
             header,
-            data_lines: current_data,
+            pre_comments: current_pre_comments,
+            events: current_events,
         });
     } else if results.is_empty() {
         return Err(Error::InvalidHeader("document has no header line".into()));
@@ -229,18 +296,22 @@ fn parse_delimiter_directive(directive: &str, escape_char: char) -> Result<Vec<c
 /// Unknown directives are silently ignored per spec.
 fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Error> {
     if directive.starts_with("DISABLE_BINARY_NUMBERS") {
-        config.disable_binary_numbers = !is_disabled_off(&directive["DISABLE_BINARY_NUMBERS".len()..]);
+        config.disable_binary_numbers =
+            !is_disabled_off(&directive["DISABLE_BINARY_NUMBERS".len()..]);
     } else if directive.starts_with("DISABLE_OCTAL_NUMBERS") {
-        config.disable_octal_numbers = !is_disabled_off(&directive["DISABLE_OCTAL_NUMBERS".len()..]);
+        config.disable_octal_numbers =
+            !is_disabled_off(&directive["DISABLE_OCTAL_NUMBERS".len()..]);
     } else if directive.starts_with("DISABLE_HEX_NUMBERS") {
-        config.disable_hex_numbers = !is_disabled_off(&directive["DISABLE_HEX_NUMBERS".len()..]);
+        config.disable_hex_numbers =
+            !is_disabled_off(&directive["DISABLE_HEX_NUMBERS".len()..]);
     } else if directive.starts_with("DISABLE_RADIX_NUMBERS") {
         let off = is_disabled_off(&directive["DISABLE_RADIX_NUMBERS".len()..]);
         config.disable_binary_numbers = !off;
         config.disable_octal_numbers = !off;
         config.disable_hex_numbers = !off;
     } else if directive.starts_with("DISABLE_EXPONENTIAL_NUMBERS") {
-        config.disable_exponential_numbers = !is_disabled_off(&directive["DISABLE_EXPONENTIAL_NUMBERS".len()..]);
+        config.disable_exponential_numbers =
+            !is_disabled_off(&directive["DISABLE_EXPONENTIAL_NUMBERS".len()..]);
     } else if directive.starts_with("DECIMAL_SEPARATOR") {
         let rest = directive["DECIMAL_SEPARATOR".len()..].trim();
         config.decimal_separator = parse_single_char(rest, "DECIMAL_SEPARATOR")?;

@@ -1,15 +1,24 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Index;
 
 use crate::config::Config;
 
-/// A single parsed SSV table: optional name, rows, and the config snapshot
-/// that was active when this table was parsed.
+/// A single parsed SSV table: optional name, rows, config snapshot, and
+/// preserved comment/blank-line metadata for round-trip serialization.
 #[derive(Debug)]
 pub struct Table<T> {
     pub name: Option<String>,
     pub rows: Vec<T>,
     pub config: Config,
+    /// Comments (and blank lines) that appear before this table's header.
+    /// Each entry is either an empty string (blank line) or a `#`-prefixed
+    /// comment line as it appeared in the source.
+    pub pre_comments: Vec<String>,
+    /// Comments that appear immediately before `rows[i]`, keyed by row index.
+    /// Serialization emits these before the corresponding row.
+    pub inline_comments: BTreeMap<usize, Vec<String>>,
+    /// Comments that appear after the last data row (or whose row was deleted).
+    pub trailing_comments: Vec<String>,
 }
 
 /// All tables parsed from an SSV document.
@@ -24,10 +33,17 @@ pub struct Tables<T> {
 
 impl<T> Tables<T> {
     /// Construct a single-table `Tables` from a rows vec and config.
-    /// The table is unnamed.
+    /// The table is unnamed and has no preserved comments.
     pub fn single(rows: Vec<T>, config: Config) -> Self {
         Tables {
-            tables: vec![Table { name: None, rows, config }],
+            tables: vec![Table {
+                name: None,
+                rows,
+                config,
+                pre_comments: Vec::new(),
+                inline_comments: BTreeMap::new(),
+                trailing_comments: Vec::new(),
+            }],
             named: HashMap::new(),
         }
     }

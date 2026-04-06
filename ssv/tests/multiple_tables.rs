@@ -225,11 +225,17 @@ fn isolated_tables_serialize_emits_full_config_each_table() {
                     name: Some("t1".into()),
                     rows: vec![person("Alice", 30)],
                     config: t1_config.clone(),
+                    pre_comments: vec![],
+                    inline_comments: Default::default(),
+                    trailing_comments: vec![],
                 },
                 ssv::Table {
                     name: Some("t2".into()),
                     rows: vec![person("Bob", 25)],
                     config: t1_config,
+                    pre_comments: vec![],
+                    inline_comments: Default::default(),
+                    trailing_comments: vec![],
                 },
             ],
             named: [("t1".to_string(), 0usize), ("t2".to_string(), 1usize)]
