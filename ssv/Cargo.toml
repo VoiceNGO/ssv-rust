@@ -5,3 +5,4 @@ edition = "2024"
 
 [dependencies]
 ssv_derive = { path = "../ssv_derive" }
+regex = "1"

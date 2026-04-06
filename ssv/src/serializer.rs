@@ -279,6 +279,7 @@ fn type_to_str(ty: &FieldType) -> String {
             format!("{}({}..{})", base, lo, hi)
         }
         FieldType::Nullable(inner) => format!("{}?", type_to_str(inner)),
+        FieldType::Regex(pattern) => format!("/{}/", pattern),
     }
 }
 

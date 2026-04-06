@@ -676,3 +676,83 @@ fn type_alias_with_field_alias_in_tuple() {
     let (rows, _): (Vec<Row>, _) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].p, ("John".into(), "Doe".into()));
 }
+
+// ── Regex types ───────────────────────────────────────────────────────────────
+
+#[test]
+fn regex_type_parse_simple() {
+    assert_eq!(ok("/[a-z]+/"), FieldType::Regex("[a-z]+".into()));
+}
+
+#[test]
+fn regex_type_parse_complex() {
+    assert_eq!(
+        ok(r"/^\d{4}-\d{2}-\d{2}$/"),
+        FieldType::Regex(r"^\d{4}-\d{2}-\d{2}$".into())
+    );
+}
+
+#[test]
+fn regex_type_empty_pattern() {
+    // // is a valid regex (matches everything)
+    assert_eq!(ok("//"), FieldType::Regex("".into()));
+}
+
+#[test]
+fn regex_type_invalid_pattern_is_error() {
+    err("/[unclosed/");
+    err("/(unmatched/");
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct EmailRow {
+    email: String,
+}
+
+#[test]
+fn regex_type_alias_valid_value() {
+    let src = "#! TYPE email = /.+@.+\\..+/\nemail:email\nbob@example.com\n";
+    let (rows, _): (Vec<EmailRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].email, "bob@example.com");
+}
+
+#[test]
+fn regex_type_alias_invalid_value() {
+    let src = "#! TYPE email = /.+@.+\\..+/\nemail:email\nnot-an-email\n";
+    let result: Result<(Vec<EmailRow>, _), Error> = from_str(src).map(|t| t.into_first());
+    assert!(result.is_err());
+}
+
+#[test]
+fn regex_type_inline_in_header() {
+    // Regex used directly in the header without a TYPE alias
+    let src = "email:/.+@.+\\..+/\nbob@example.com\n";
+    let (rows, _): (Vec<EmailRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].email, "bob@example.com");
+}
+
+#[test]
+fn regex_type_roundtrip() {
+    use ssv::{to_string, Tables};
+    let src = "#! TYPE email = /.+@.+\\..+/\nemail:email\nbob@example.com\n";
+    let tables: Tables<EmailRow> = from_str(src).unwrap();
+    let out = to_string(&tables).unwrap();
+    // The TYPE directive must be preserved in the output
+    assert!(out.contains("#! TYPE email = /.+@.+\\..+/"), "got: {}", out);
+    // The data must survive the round-trip
+    let tables2: Tables<EmailRow> = from_str(&out).unwrap();
+    let (rows, _) = tables2.into_first();
+    assert_eq!(rows[0].email, "bob@example.com");
+}
+
+#[test]
+fn regex_type_unicode() {
+    // Unicode character classes work (RE2 unicode enabled by default)
+    // \p{L} is a unicode letter class
+    let src = "#! TYPE word = /\\p{L}+/\nword:word\nhello\nworld\n";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct WordRow { word: String }
+    let (rows, _): (Vec<WordRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].word, "hello");
+    assert_eq!(rows[1].word, "world");
+}

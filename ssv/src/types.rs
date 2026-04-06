@@ -3,6 +3,7 @@ use crate::{
     error::Error,
     escape::{check_no_remaining_delimiters, split_on, unescape},
 };
+use regex::Regex;
 
 /// The type declared for a field in the SSV header.
 #[derive(Debug, Clone, PartialEq)]
@@ -35,6 +36,10 @@ pub enum FieldType {
     /// contains exactly that character.  Otherwise the inner type's zero
     /// value is used for empty cells, just as for non-nullable fields.
     Nullable(Box<FieldType>),
+    /// A custom regex type (written as `/pattern/` in a `#! TYPE` directive).
+    /// Values must match the pattern (RE2 semantics, unicode enabled).
+    /// The pattern string is stored as-is for round-trip serialization.
+    Regex(String),
 }
 
 /// A fully-parsed value produced by the parser.
@@ -528,6 +533,15 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
         return Ok(FieldType::Nullable(Box::new(inner)));
     }
 
+    // Regex type: `/pattern/` — RE2 semantics, unicode enabled.
+    if s.starts_with('/') && s.ends_with('/') && s.len() >= 2 {
+        let pattern = &s[1..s.len() - 1];
+        Regex::new(pattern).map_err(|e| {
+            Error::InvalidHeader(format!("invalid regex {:?}: {}", s, e))
+        })?;
+        return Ok(FieldType::Regex(pattern.to_string()));
+    }
+
     match s {
         "string" => Ok(FieldType::String),
         "int8" => Ok(FieldType::Int8),
@@ -668,6 +682,20 @@ pub fn coerce(
                     field: field_name.to_string(),
                     value: raw.trim().to_string(),
                     expected,
+                });
+            }
+            Ok(Value::String(s))
+        }
+        FieldType::Regex(pattern) => {
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
+            // Safety: the pattern was already compiled successfully during header parsing.
+            let re = Regex::new(pattern).expect("regex was validated at parse time");
+            if !re.is_match(&s) {
+                return Err(Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: s,
+                    expected: format!("string matching /{}/", pattern),
                 });
             }
             Ok(Value::String(s))
@@ -1227,6 +1255,7 @@ fn zero_value(ty: &FieldType) -> Value {
         FieldType::Ranged(base_ty, ..) => zero_value(base_ty),
         // Nullable fields use their inner type's zero value when no null_char is present.
         FieldType::Nullable(inner) => zero_value(inner),
+        FieldType::Regex(_) => Value::String(String::new()),
     }
 }
 

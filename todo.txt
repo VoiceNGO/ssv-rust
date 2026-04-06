@@ -64,7 +64,7 @@ PARSER COMMENTS (#! syntax)
 ----------------------------
 [x] #! DELIMITERS — #! only for directives; bare # is always a pure comment
 [x] #! TYPE alias = [T1, T2]   — type aliases
-[ ] #! TYPE alias = /regex/    — custom regex types -- STOP and ask for more details before starting this task
+[x] #! TYPE alias = /regex/    — custom regex types (RE2 via `regex` crate, unicode enabled)
 [x] #! TABLE name              — named tables / multiple tables in one file
 [x] ISOLATED_TABLES            — reset all settings between tables
 [x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
