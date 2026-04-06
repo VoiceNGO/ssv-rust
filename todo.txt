@@ -26,7 +26,7 @@ TYPES
     uint, uint8, uint16, uint64, uint128, float64
     (implement support for these types)
 [x] string(N)       — exactly N characters
-[ ] string(..N)     — up to N characters
+[x] string(N..M)    — bounded length (N and M both optional; covers ..M, N.., N..M)
 [ ] string[A,B,C]   — enum (only allows listed values)
 [ ] Numeric ranges: type(min..max), e.g. uint8(0..100)
 [ ] bool: accept 0 / 1 in addition to true / false

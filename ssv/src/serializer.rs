@@ -46,7 +46,13 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
 fn type_to_str(ty: &FieldType) -> String {
     match ty {
         FieldType::String => "string".into(),
-        FieldType::StringFixed(len) => format!("string({})", len),
+        FieldType::StringBounded(min, max) => match (min, max) {
+            (Some(n), Some(m)) if n == m => format!("string({})", n),
+            (Some(n), Some(m)) => format!("string({}..{})", n, m),
+            (Some(n), None) => format!("string({}..)", n),
+            (None, Some(m)) => format!("string(..{})", m),
+            (None, None) => "string".into(),
+        },
         FieldType::Int8 => "int8".into(),
         FieldType::Int16 => "int16".into(),
         FieldType::Int32 => "int".into(),

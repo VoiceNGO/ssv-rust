@@ -7,7 +7,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldType {
     String,
-    StringFixed(usize),
+    StringBounded(Option<usize>, Option<usize>),
     Int8,
     Int16,
     Int32,
@@ -291,14 +291,38 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         return Ok(FieldType::Tuple(types));
     }
 
-    // Handle fixed-length string: string(N)
+    // Handle length-constrained strings: string(N), string(N..M), string(N..), string(..M)
     if s.starts_with("string(") && s.ends_with(')') {
         let inner = &s["string(".len()..s.len() - 1];
-        if let Ok(len) = inner.parse::<usize>() {
-            return Ok(FieldType::StringFixed(len));
+        if let Some((lo, hi)) = inner.split_once("..") {
+            let min = if lo.is_empty() {
+                None
+            } else {
+                lo.parse::<usize>().ok().map(Some).ok_or_else(|| {
+                    Error::InvalidHeader(format!("invalid string bound {:?} in {:?}", lo, s))
+                })?
+            };
+            let max = if hi.is_empty() {
+                None
+            } else {
+                hi.parse::<usize>().ok().map(Some).ok_or_else(|| {
+                    Error::InvalidHeader(format!("invalid string bound {:?} in {:?}", hi, s))
+                })?
+            };
+            if let (Some(n), Some(m)) = (min, max) {
+                if n > m {
+                    return Err(Error::InvalidHeader(format!(
+                        "string range min ({}) > max ({}) in {:?}",
+                        n, m, s
+                    )));
+                }
+            }
+            return Ok(FieldType::StringBounded(min, max));
+        } else if let Ok(len) = inner.parse::<usize>() {
+            return Ok(FieldType::StringBounded(Some(len), Some(len)));
         } else {
             return Err(Error::InvalidHeader(format!(
-                "invalid fixed-length string format: {:?}",
+                "invalid string length constraint: {:?}",
                 s
             )));
         }
@@ -372,14 +396,22 @@ pub fn coerce(
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             Ok(Value::String(unescape(raw, delimiters)?))
         }
-        FieldType::StringFixed(expected_len) => {
+        FieldType::StringBounded(min, max) => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            if s.len() != *expected_len {
+            let len = s.chars().count();
+            let expected = match (min, max) {
+                (Some(n), Some(m)) if n == m => format!("string of exactly {} characters", n),
+                (Some(n), Some(m)) => format!("string of {}-{} characters", n, m),
+                (Some(n), None) => format!("string of at least {} characters", n),
+                (None, Some(m)) => format!("string of at most {} characters", m),
+                (None, None) => unreachable!("StringBounded with no bounds; use String instead"),
+            };
+            if min.is_some_and(|n| len < n) || max.is_some_and(|m| len > m) {
                 return Err(Error::ConversionError {
                     field: field_name.to_string(),
                     value: raw.trim().to_string(),
-                    expected: format!("string of exactly {} characters", expected_len),
+                    expected,
                 });
             }
             Ok(Value::String(s))
@@ -575,7 +607,7 @@ pub fn coerce(
 fn zero_value(ty: &FieldType) -> Value {
     match ty {
         FieldType::String => Value::String(String::new()),
-        FieldType::StringFixed(len) => Value::String(" ".repeat(*len)),
+        FieldType::StringBounded(_, _) => Value::String(String::new()),
         FieldType::Int8 => Value::Int8(0),
         FieldType::Int16 => Value::Int16(0),
         FieldType::Int32 => Value::Int32(0),

@@ -150,8 +150,9 @@ fn tuple_containing_list_and_tuple() {
 
 #[test]
 fn unknown_primitive() {
-    err("uint");
     err("i64");
+    err("usize");
+    err("number");
 }
 
 #[test]
@@ -196,4 +197,46 @@ fn trailing_comma_in_tuple() {
 #[test]
 fn leading_comma_in_tuple() {
     err("[,string]");
+}
+
+// ── string(N..M) bounded lengths ─────────────────────────────────────────────
+
+#[test]
+fn string_exact() {
+    assert_eq!(ok("string(3)"), FieldType::StringBounded(Some(3), Some(3)));
+}
+
+#[test]
+fn string_max_only() {
+    assert_eq!(ok("string(..10)"), FieldType::StringBounded(None, Some(10)));
+}
+
+#[test]
+fn string_min_only() {
+    assert_eq!(ok("string(2..)"), FieldType::StringBounded(Some(2), None));
+}
+
+#[test]
+fn string_range() {
+    assert_eq!(
+        ok("string(2..8)"),
+        FieldType::StringBounded(Some(2), Some(8))
+    );
+}
+
+#[test]
+fn string_bounded_zero_max() {
+    assert_eq!(ok("string(..0)"), FieldType::StringBounded(None, Some(0)));
+}
+
+#[test]
+fn string_bounded_invalid_min_gt_max() {
+    err("string(10..5)");
+}
+
+#[test]
+fn string_bounded_garbage() {
+    err("string(abc)");
+    err("string(1..z)");
+    err("string(x..5)");
 }
