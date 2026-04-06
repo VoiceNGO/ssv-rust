@@ -3,7 +3,7 @@ SSV TODO
 Based on README spec vs current MVP implementation.
 
 Currently working (from tests):
-  - Primitives: string, int (i64), float (f64), bool (true/false only)
+  - Primitives: string, int (i32), float (f32), bool (true/false only)
   - Lists: T[]
   - Tuples: [T1, T2, ...]
   - Nested composites: list-of-tuple, tuple-of-list, etc.
@@ -24,7 +24,11 @@ TYPES
 [x] Convert int=>i32 and float=>f32
 [x] Extended numeric types: int8, int16, int64, int128,
     uint, uint8, uint16, uint64, uint128, float64
-    (implement support for these types)
+    (implement support for these types — parser/coercer handles them)
+[x] SsvType impls for extended Rust numeric types: i8, i16, i64, i128,
+    usize, u8, u16, u64, u128, f64
+    (currently only i32, f32, bool, String have SsvType; without this,
+    structs with e.g. `age: u8` cannot use #[derive(FromRow, ToRow)])
 [x] string(N)       — exactly N characters
 [x] string(N..M)    — bounded length (N and M both optional; covers ..M, N.., N..M)
 [ ] string[A,B,C]   — enum (only allows listed values)
@@ -74,3 +78,5 @@ API / MISC
       (most look present in error.rs but worth auditing against README table)
 [ ] Supported Rust types: README lists (A,B,C,...) tuples up to arity 8;
     confirm derive macros cover all arities
+[ ] Ranged type has no SsvType impl — structs cannot declare a field as
+    ranged via derive macros; range constraints only come from the SSV header

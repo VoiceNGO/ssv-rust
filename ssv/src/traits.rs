@@ -115,6 +115,226 @@ impl SsvType for bool {
     }
 }
 
+impl SsvType for i8 {
+    fn ssv_type() -> FieldType {
+        FieldType::Int8
+    }
+    fn to_value(&self) -> Value {
+        Value::Int8(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Int8(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int8".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for i16 {
+    fn ssv_type() -> FieldType {
+        FieldType::Int16
+    }
+    fn to_value(&self) -> Value {
+        Value::Int16(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Int16(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int16".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for i64 {
+    fn ssv_type() -> FieldType {
+        FieldType::Int64
+    }
+    fn to_value(&self) -> Value {
+        Value::Int64(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Int64(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int64".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for i128 {
+    fn ssv_type() -> FieldType {
+        FieldType::Int128
+    }
+    fn to_value(&self) -> Value {
+        Value::Int128(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Int128(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int128".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for usize {
+    fn ssv_type() -> FieldType {
+        FieldType::UInt
+    }
+    fn to_value(&self) -> Value {
+        Value::UInt(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::UInt(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for u8 {
+    fn ssv_type() -> FieldType {
+        FieldType::UInt8
+    }
+    fn to_value(&self) -> Value {
+        Value::UInt8(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::UInt8(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint8".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for u16 {
+    fn ssv_type() -> FieldType {
+        FieldType::UInt16
+    }
+    fn to_value(&self) -> Value {
+        Value::UInt16(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::UInt16(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint16".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for u64 {
+    fn ssv_type() -> FieldType {
+        FieldType::UInt64
+    }
+    fn to_value(&self) -> Value {
+        Value::UInt64(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::UInt64(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint64".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for u128 {
+    fn ssv_type() -> FieldType {
+        FieldType::UInt128
+    }
+    fn to_value(&self) -> Value {
+        Value::UInt128(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::UInt128(n) => Ok(n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint128".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0
+    }
+}
+
+impl SsvType for f64 {
+    fn ssv_type() -> FieldType {
+        FieldType::Float64
+    }
+    fn to_value(&self) -> Value {
+        Value::Float64(*self)
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Float64(f) => Ok(f),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "float64".into(),
+            }),
+        }
+    }
+    fn empty() -> Self {
+        0.0
+    }
+}
+
 // ── Vec<T> ────────────────────────────────────────────────────────────────────
 
 impl<T: SsvType> SsvType for Vec<T> {

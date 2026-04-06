@@ -448,3 +448,87 @@ x            | 1;0;1
     let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
     assert_eq!(rows[0].flags, vec![true, false, true]);
 }
+
+// ── Extended numeric SsvType impls ────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct ExtendedInts {
+    a: i8,
+    b: i16,
+    c: i64,
+    d: i128,
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct ExtendedUInts {
+    a: usize,
+    b: u8,
+    c: u16,
+    d: u64,
+    e: u128,
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct ExtendedFloat {
+    x: f64,
+}
+
+#[test]
+fn extended_signed_ints_parse_and_round_trip() {
+    let src = "
+a:int8 | b:int16 | c:int64 | d:int128
+-128   | -32768  | -1000000000000 | 42
+127    | 32767   | 9999999999999  | -1
+";
+    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], ExtendedInts { a: -128, b: -32768, c: -1_000_000_000_000, d: 42 });
+    assert_eq!(rows[1], ExtendedInts { a: 127, b: 32767, c: 9_999_999_999_999, d: -1 });
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn extended_unsigned_ints_parse_and_round_trip() {
+    let src = "
+a:uint | b:uint8 | c:uint16 | d:uint64 | e:uint128
+0      | 0       | 0        | 0        | 0
+100    | 255     | 65535    | 18446744073709551615 | 1
+";
+    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], ExtendedUInts { a: 0, b: 0, c: 0, d: 0, e: 0 });
+    assert_eq!(rows[1], ExtendedUInts { a: 100, b: 255, c: 65535, d: u64::MAX, e: 1 });
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn extended_float64_parse_and_round_trip() {
+    let src = "
+x:float64
+3.141592653589793
+-0.0
+1.7976931348623157e308
+";
+    let (rows, _): (Vec<ExtendedFloat>, _) = from_str(src).unwrap();
+    assert!((rows[0].x - std::f64::consts::PI).abs() < 1e-15);
+    assert_eq!(rows[1].x, -0.0_f64);
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn extended_int_empty_field_is_zero() {
+    let src = "
+a:int8 | b:int16 | c:int64 | d:int128
+       |         |         |
+";
+    let (rows, _): (Vec<ExtendedInts>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], ExtendedInts { a: 0, b: 0, c: 0, d: 0 });
+}
+
+#[test]
+fn extended_uint_empty_field_is_zero() {
+    let src = "
+a:uint | b:uint8 | c:uint16 | d:uint64 | e:uint128
+       |         |          |          |
+";
+    let (rows, _): (Vec<ExtendedUInts>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0], ExtendedUInts { a: 0, b: 0, c: 0, d: 0, e: 0 });
+}
