@@ -19,7 +19,7 @@ use std::{fs, path::Path};
 // ── Public API ────────────────────────────────────────────────────────────────
 
 /// Parse SSV text into `(Vec<T>, Config)`.
-/// Delimiter configuration is read from the optional `# DELIMITERS` comment
+/// Delimiter configuration is read from the optional `#! DELIMITERS` directive
 /// in the source; absent → default `['|', ';']`.
 pub fn from_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     parser::parse_str(src)

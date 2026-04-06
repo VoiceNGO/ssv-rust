@@ -231,29 +231,29 @@ fn wrong_tuple_arity_throws() {
     assert!(matches!(err, Error::ConversionError { .. }));
 }
 
-// ── Custom delimiters via # DELIMITERS comment ────────────────────────────────
+// ── Custom delimiters via #! DELIMITERS directive ─────────────────────────────
 
 #[test]
 fn custom_delimiter() {
-    let src = "# DELIMITERS ^\nname:string ^ age:int ^ score:float ^ active:bool\nDave ^ 50 ^ 3.14 ^ true";
+    let src = "#! DELIMITERS ^\nname:string ^ age:int ^ score:float ^ active:bool\nDave ^ 50 ^ 3.14 ^ true";
     let (rows, config): (Vec<Person>, _) = from_str(src).unwrap();
     assert_eq!(rows[0].name, "Dave");
     assert_eq!(rows[0].age, 50);
     assert_eq!(config.delimiters, vec!['^']);
 }
 
-// ── Delimiter validation via # DELIMITERS ─────────────────────────────────────
+// ── Delimiter validation via #! DELIMITERS ────────────────────────────────────
 
 #[test]
 fn illegal_delimiter_letter() {
-    let src = "# DELIMITERS a\nx:string\nfoo";
+    let src = "#! DELIMITERS a\nx:string\nfoo";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::IllegalDelimiter('a')));
 }
 
 #[test]
 fn illegal_primary_delimiter_colon() {
-    let src = "# DELIMITERS :\nx:string\nfoo";
+    let src = "#! DELIMITERS :\nx:string\nfoo";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::IllegalPrimaryDelimiter(':')));
 }
@@ -261,23 +261,33 @@ fn illegal_primary_delimiter_colon() {
 #[test]
 fn empty_delimiter_list_in_comment() {
     // A DELIMITERS line with no chars is a parse error
-    let src = "# DELIMITERS\nx:string\nfoo";
+    let src = "#! DELIMITERS\nx:string\nfoo";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::InvalidHeader(_)));
 }
 
 #[test]
 fn duplicate_delimiter_in_comment() {
-    let src = "# DELIMITERS | |\nx:string\nfoo";
+    let src = "#! DELIMITERS | |\nx:string\nfoo";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::InvalidHeader(_)));
 }
 
 #[test]
 fn multiple_delimiter_lines_throws() {
-    let src = "# DELIMITERS |\n# DELIMITERS ;\nx:string\nfoo";
+    let src = "#! DELIMITERS |\n#! DELIMITERS ;\nx:string\nfoo";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::InvalidHeader(_)));
+}
+
+#[test]
+fn bare_hash_delimiters_is_ignored() {
+    // bare `# DELIMITERS` must be treated as a comment, not a directive
+    let src = "# DELIMITERS ^\nname:string | age:int | score:float | active:bool\nDave | 50 | 3.14 | true";
+    let (rows, config): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Dave");
+    // default delimiters in effect (bare # was not a directive)
+    assert_eq!(config.delimiters, vec!['|', ';']);
 }
 
 // ── Not enough delimiters ─────────────────────────────────────────────────────
@@ -285,7 +295,7 @@ fn multiple_delimiter_lines_throws() {
 #[test]
 fn not_enough_delimiters_for_list() {
     // Only one delimiter provided; lists need at least two
-    let src = "# DELIMITERS |\nlabel:string | counts:int[]\nfoo | 1;2;3";
+    let src = "#! DELIMITERS |\nlabel:string | counts:int[]\nfoo | 1;2;3";
     let err = from_str::<WithLists>(src).unwrap_err();
     assert!(matches!(err, Error::NotEnoughDelimiters { .. }));
 }
@@ -379,7 +389,7 @@ fn serialize_produces_correct_header() {
     let pair: (Vec<Person>, Config) = (vec![], Config::default());
     let s = to_string(&pair).unwrap();
     let mut lines = s.lines();
-    assert_eq!(lines.next().unwrap(), "# DELIMITERS | ;");
+    assert_eq!(lines.next().unwrap(), "#! DELIMITERS | ;");
     assert_eq!(
         lines.next().unwrap(),
         "name:string | age:int | score:float | active:bool"

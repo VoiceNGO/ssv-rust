@@ -7,7 +7,7 @@ Currently working (from tests):
   - Lists: T[]
   - Tuples: [T1, T2, ...]
   - Nested composites: list-of-tuple, tuple-of-list, etc.
-  - Custom delimiters via "# DELIMITERS" comment
+  - Custom delimiters via "#! DELIMITERS" comment
   - Delimiter validation (illegal chars, duplicates, bad primary delimiter)
   - Escape sequences: \\, \n, \ , \t, \|, \;, etc.
   - Unknown escape sequence error
@@ -57,7 +57,7 @@ FIELD FEATURES
 
 PARSER COMMENTS (#! syntax)
 ----------------------------
-[ ] #! DELIMITERS — the README uses #! but tests use # (no bang); pick one & be consistent
+[x] #! DELIMITERS — #! only for directives; bare # is always a pure comment
 [ ] #! TYPE alias = [T1, T2]   — type aliases
 [ ] #! TYPE alias = /regex/    — custom regex types
 [ ] #! TABLE name              — named tables / multiple tables in one file

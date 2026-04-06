@@ -10,10 +10,11 @@ use crate::{
 
 /// Parse SSV text into a `(Vec<T>, Config)`.
 ///
-/// Delimiter configuration is read from an optional `# DELIMITERS c1 c2 ...`
-/// comment line that must appear before the header. If absent, the default
+/// Delimiter configuration is read from an optional `#! DELIMITERS c1 c2 ...`
+/// directive line that must appear before the header. If absent, the default
 /// delimiters `['|', ';']` are used. Other `#!` parser directives (e.g.
-/// `#! DISABLE_HEX_NUMBERS`) are also parsed before the header.
+/// `#! DISABLE_HEX_NUMBERS`) are also parsed before the header. Bare `#` lines
+/// are always treated as pure comments and never processed as directives.
 pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     let (config, header, data_lines) = split_header_and_data(src)?;
 
@@ -80,7 +81,7 @@ fn split_header_and_data<'a>(
         }
 
         if trimmed.starts_with('#') {
-            if header.is_none() {
+            if header.is_none() && trimmed.starts_with("#!") {
                 let directive = strip_comment_prefix(trimmed);
                 if directive.starts_with("DELIMITERS") {
                     let delims = parse_delimiter_directive(directive)?;

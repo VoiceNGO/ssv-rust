@@ -6,18 +6,18 @@ use crate::{
 };
 
 /// Serialize a `(Vec<T>, Config)` pair to an SSV string.
-/// Writes a `# DELIMITERS` line first, then the header, then one row per line.
+/// Writes a `#! DELIMITERS` line first, then the header, then one row per line.
 pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
     let delimiters = &config.delimiters;
     let col_sep = format!(" {} ", delimiters[0]);
 
-    // # DELIMITERS line
+    // #! DELIMITERS line
     let delim_line: String = delimiters
         .iter()
         .map(|c| c.to_string())
         .collect::<Vec<_>>()
         .join(" ");
-    let mut out = format!("# DELIMITERS {}\n", delim_line);
+    let mut out = format!("#! DELIMITERS {}\n", delim_line);
 
     // Header line
     let header_defs = T::ssv_header();
