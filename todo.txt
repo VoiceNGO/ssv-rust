@@ -54,6 +54,11 @@ FIELD FEATURES
 [x] Nullable fields: type? suffix
 [x] NULL parser comment: #! NULL _ (set null character)
 [x] Field aliases in nested types: [father:[string,string], mother:[string,string]]
+[ ] Named tuple → HashMap mapping: a tuple with field aliases (e.g. [father:string, mother:string])
+    should be deserializable as a HashMap<String, Value> (or similar) in Rust, not just Vec/tuple.
+    Currently aliases are stripped and the result is an anonymous Tuple(Vec<Value>).
+    Need to decide: new FieldType variant? new Value variant? how does FromRow/SsvType interact?
+    Clarify before implementing.
 
 PARSER COMMENTS (#! syntax)
 ----------------------------
@@ -77,11 +82,13 @@ API / MISC
     - Comments within a table's data should be tied to a row #
     - When serializing, dump all header before writing the table itself, and add inline comments where appropriate
     - Edge case: If rows are deleted, comments can shift.  This is fine, and viewed as the user's responsibility to address.  If any inline comments are "left over", echo them at the end
-[ ] Error variants from README not yet confirmed present:
+[x] Error variants from README not yet confirmed present:
     - InvalidHeader, UnknownType, ConversionError, UnescapedDelimiter,
       UnknownEscapeSequence, NotEnoughDelimiters, TooManyFields, Io
-      (most look present in error.rs but worth auditing against README table)
-[ ] Supported Rust types: README lists (A,B,C,...) tuples up to arity 8;
+      (all confirmed present in error.rs)
+[x] Supported Rust types: README lists (A,B,C,...) tuples up to arity 8;
     confirm derive macros cover all arities
+    (SsvType impls for arities 2-8 confirmed in traits.rs; integration tests
+    added for arities 3-8 in kitchen_sink.rs)
 [ ] Ranged type has no SsvType impl — structs cannot declare a field as
     ranged via derive macros; range constraints only come from the SSV header

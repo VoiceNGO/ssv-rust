@@ -425,6 +425,74 @@ fn serialize_tuple_uses_second_delimiter() {
     assert_eq!(data_line, "p | 3;4");
 }
 
+// ── Tuple arities 3–8 via derive macros ──────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple3 { label: String, t: (i32, i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple4 { label: String, t: (i32, i32, i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple5 { label: String, t: (i32, i32, i32, i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple6 { label: String, t: (i32, i32, i32, i32, i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple7 { label: String, t: (i32, i32, i32, i32, i32, i32, i32) }
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct WithTuple8 { label: String, t: (i32, i32, i32, i32, i32, i32, i32, i32) }
+
+#[test]
+fn tuple_arity_3_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int]\nfoo | 1;2;3";
+    let (rows, _): (Vec<WithTuple3>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn tuple_arity_4_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int]\nfoo | 1;2;3;4";
+    let (rows, _): (Vec<WithTuple4>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3, 4));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn tuple_arity_5_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int]\nfoo | 1;2;3;4;5";
+    let (rows, _): (Vec<WithTuple5>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3, 4, 5));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn tuple_arity_6_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6";
+    let (rows, _): (Vec<WithTuple6>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn tuple_arity_7_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6;7";
+    let (rows, _): (Vec<WithTuple7>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6, 7));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
+#[test]
+fn tuple_arity_8_round_trip() {
+    let src = "#! DELIMITERS | ; :\nlabel:string | t:[int,int,int,int,int,int,int,int]\nfoo | 1;2;3;4;5;6;7;8";
+    let (rows, _): (Vec<WithTuple8>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].t, (1, 2, 3, 4, 5, 6, 7, 8));
+    assert_eq!(round_trip(rows.clone()), rows);
+}
+
 // ── Bool: 0 / 1 support ───────────────────────────────────────────────────────
 
 #[test]
