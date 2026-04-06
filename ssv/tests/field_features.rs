@@ -1,10 +1,9 @@
 /// Tests for default values, nullable fields, and the NULL parser comment.
 
-use ssv::{from_str, Config, SsvType};
+use ssv::{from_str, to_string, Config, SsvType, Tables};
 use ssv::types::{FieldType, Value, parse_type};
 use ssv::traits::FromRow;
 use ssv::error::Error;
-use ssv::serializer::serialize_rows;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -117,7 +116,7 @@ struct RoundTripRow {
 fn serialize_preserves_header_with_default() {
     let src = "name:string | wins:int=10 | losses:int=0\nbob | 3 | 1";
     let (rows, config): (Vec<RoundTripRow>, Config) = from_str(src).unwrap().into_first();
-    let out = serialize_rows(&rows, &config);
+    let out = to_string(&Tables::single(rows, config)).unwrap();
     assert!(out.contains("wins:int=10"),  "header should preserve wins default: {}", out);
     assert!(out.contains("losses:int=0"), "header should preserve losses default: {}", out);
 }

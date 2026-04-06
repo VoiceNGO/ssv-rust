@@ -51,15 +51,6 @@ pub fn serialize_tables<T: ToRow>(tables: &Tables<T>) -> String {
     out
 }
 
-/// Serialize a single `(rows, config)` pair — kept for backwards compatibility
-/// and convenience (used by single-table round-trip tests).
-pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
-    let baseline = Config::default();
-    let mut out = emit_directives(config, &baseline, true);
-    out.push_str(&serialize_table_body(rows, config));
-    out
-}
-
 // ── Internal helpers ──────────────────────────────────────────────────────────
 
 /// Emit only the config directives that differ from `baseline`.
@@ -90,18 +81,34 @@ fn emit_directives(config: &Config, baseline: &Config, is_first: bool) -> String
         out.push_str(&format!("#! DELIMITERS {}\n", delim_line));
     }
 
-    // One-way boolean flags (no inverse directive exists).
-    if config.disable_binary_numbers && !baseline.disable_binary_numbers {
-        out.push_str("#! DISABLE_BINARY_NUMBERS\n");
+    // Boolean disable flags — emit both the enable and disable forms.
+    if config.disable_binary_numbers != baseline.disable_binary_numbers {
+        if config.disable_binary_numbers {
+            out.push_str("#! DISABLE_BINARY_NUMBERS\n");
+        } else {
+            out.push_str("#! DISABLE_BINARY_NUMBERS 0\n");
+        }
     }
-    if config.disable_octal_numbers && !baseline.disable_octal_numbers {
-        out.push_str("#! DISABLE_OCTAL_NUMBERS\n");
+    if config.disable_octal_numbers != baseline.disable_octal_numbers {
+        if config.disable_octal_numbers {
+            out.push_str("#! DISABLE_OCTAL_NUMBERS\n");
+        } else {
+            out.push_str("#! DISABLE_OCTAL_NUMBERS 0\n");
+        }
     }
-    if config.disable_hex_numbers && !baseline.disable_hex_numbers {
-        out.push_str("#! DISABLE_HEX_NUMBERS\n");
+    if config.disable_hex_numbers != baseline.disable_hex_numbers {
+        if config.disable_hex_numbers {
+            out.push_str("#! DISABLE_HEX_NUMBERS\n");
+        } else {
+            out.push_str("#! DISABLE_HEX_NUMBERS 0\n");
+        }
     }
-    if config.disable_exponential_numbers && !baseline.disable_exponential_numbers {
-        out.push_str("#! DISABLE_EXPONENTIAL_NUMBERS\n");
+    if config.disable_exponential_numbers != baseline.disable_exponential_numbers {
+        if config.disable_exponential_numbers {
+            out.push_str("#! DISABLE_EXPONENTIAL_NUMBERS\n");
+        } else {
+            out.push_str("#! DISABLE_EXPONENTIAL_NUMBERS 0\n");
+        }
     }
     if config.parenthetical_negatives && !baseline.parenthetical_negatives {
         out.push_str("#! PARENTHETICAL_NEGATIVES\n");

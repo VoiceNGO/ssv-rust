@@ -1,10 +1,9 @@
 /// Tests for ESCAPE_CHARACTER and DISABLE-MARKDOWN-SUPPORT parser directives.
 
-use ssv::{from_str, Config};
+use ssv::{from_str, to_string, Config, Tables};
 use ssv::types::Value;
 use ssv::traits::FromRow;
 use ssv::error::Error;
-use ssv::serializer::serialize_rows;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -138,7 +137,7 @@ fn custom_escape_char_round_trips() {
     let (rows, config): (Vec<LabelRow>, Config) = from_str(src).unwrap().into_first();
     assert_eq!(rows[0].label, "hello|world");
     // Serializer should emit #! ESCAPE_CHARACTER ^ before the DELIMITERS line.
-    let out = serialize_rows(&rows, &config);
+    let out = to_string(&Tables::single(rows, config)).unwrap();
     assert!(out.starts_with("#! ESCAPE_CHARACTER ^\n"), "output: {}", out);
     // Re-parse the serialized output and verify round-trip.
     let (rows2, _): (Vec<LabelRow>, Config) = from_str(&out).unwrap().into_first();
@@ -149,7 +148,7 @@ fn custom_escape_char_round_trips() {
 fn default_escape_char_not_emitted_in_serialized_output() {
     let src = "label:string\nhello";
     let (rows, config): (Vec<LabelRow>, Config) = from_str(src).unwrap().into_first();
-    let out = serialize_rows(&rows, &config);
+    let out = to_string(&Tables::single(rows, config)).unwrap();
     assert!(!out.contains("ESCAPE_CHARACTER"), "unexpected ESCAPE_CHARACTER in: {}", out);
 }
 

@@ -197,6 +197,47 @@ fn disable_radix_allows_decimal() {
     assert_eq!(with_directive_int("DISABLE_RADIX_NUMBERS", "int64", "42").unwrap(), 42);
 }
 
+// ── DISABLE_* 0 (turn off) ───────────────────────────────────────────────────
+
+#[test]
+fn disable_binary_zero_re_enables_binary() {
+    // Disable then re-enable — binary should parse fine.
+    let src = "#! DISABLE_BINARY_NUMBERS\n#! DISABLE_BINARY_NUMBERS 0\nn:int64\n0b101";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].n, 5);
+}
+
+#[test]
+fn disable_octal_zero_re_enables_octal() {
+    let src = "#! DISABLE_OCTAL_NUMBERS\n#! DISABLE_OCTAL_NUMBERS 0\nn:int64\n0o17";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].n, 15);
+}
+
+#[test]
+fn disable_hex_zero_re_enables_hex() {
+    let src = "#! DISABLE_HEX_NUMBERS\n#! DISABLE_HEX_NUMBERS 0\nn:int64\n0xFF";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].n, 255);
+}
+
+#[test]
+fn disable_radix_zero_re_enables_all_radix() {
+    // DISABLE_RADIX_NUMBERS 0 should re-enable binary, octal, and hex.
+    for (val, expected) in &[("0b10", 2i64), ("0o10", 8), ("0x10", 16)] {
+        let src = format!("#! DISABLE_RADIX_NUMBERS\n#! DISABLE_RADIX_NUMBERS 0\nn:int64\n{}", val);
+        let (rows, _): (Vec<IntRow>, _) = from_str(&src).unwrap().into_first();
+        assert_eq!(rows[0].n, *expected, "failed for {}", val);
+    }
+}
+
+#[test]
+fn disable_exponential_zero_re_enables_exp() {
+    let src = "#! DISABLE_EXPONENTIAL_NUMBERS\n#! DISABLE_EXPONENTIAL_NUMBERS 0\nn:int64\n1e3";
+    let (rows, _): (Vec<IntRow>, _) = from_str(src).unwrap().into_first();
+    assert_eq!(rows[0].n, 1000);
+}
+
 // ── DISABLE_EXPONENTIAL_NUMBERS ───────────────────────────────────────────────
 
 #[test]

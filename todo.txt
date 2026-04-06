@@ -47,6 +47,7 @@ NUMERIC FORMATS
 [x] DECIMAL_SEPARATOR parser comment (change '.' to e.g. ',')
 [x] NUMERIC_SEPARATOR parser comment (e.g. 1_000_000)
 [x] PARENTHETICAL_NEGATIVES parser comment (e.g. (500) for -500)
+[x] Allow the DISABLE flags to be turned off: `#! DISABLE_BINARY_NUMBERS 0`.  Last setting wins.  Disabling `disable radix` turns on all others
 
 FIELD FEATURES
 --------------
@@ -63,7 +64,7 @@ PARSER COMMENTS (#! syntax)
 ----------------------------
 [x] #! DELIMITERS — #! only for directives; bare # is always a pure comment
 [x] #! TYPE alias = [T1, T2]   — type aliases
-[ ] #! TYPE alias = /regex/    — custom regex types -- Ask for clarification before implementing this task
+[ ] #! TYPE alias = /regex/    — custom regex types -- STOP and ask for more details before starting this task
 [x] #! TABLE name              — named tables / multiple tables in one file
 [x] ISOLATED_TABLES            — reset all settings between tables
 [x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
@@ -76,6 +77,8 @@ MARKDOWN TABLE SUPPORT
 
 API / MISC
 ----------
+[x] Remove serialize_rows() from serializer.rs and update the two tests in
+    parser_directives.rs that call it directly to use to_string(&Tables::single(...)) instead
 [ ] Preserve comments during serialize/round-trip:
     - Redundant config directives are already suppressed across tables (done)
     - Comments should be "attached" to tables.  Every comment or empty line that comes before a table should be added to the table's "comments" metadata

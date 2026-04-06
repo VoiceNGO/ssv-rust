@@ -228,18 +228,19 @@ fn parse_delimiter_directive(directive: &str, escape_char: char) -> Result<Vec<c
 /// Apply a non-DELIMITERS, non-TABLE parser directive to the config.
 /// Unknown directives are silently ignored per spec.
 fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Error> {
-    if directive == "DISABLE_BINARY_NUMBERS" {
-        config.disable_binary_numbers = true;
-    } else if directive == "DISABLE_OCTAL_NUMBERS" {
-        config.disable_octal_numbers = true;
-    } else if directive == "DISABLE_HEX_NUMBERS" {
-        config.disable_hex_numbers = true;
-    } else if directive == "DISABLE_RADIX_NUMBERS" {
-        config.disable_binary_numbers = true;
-        config.disable_octal_numbers = true;
-        config.disable_hex_numbers = true;
-    } else if directive == "DISABLE_EXPONENTIAL_NUMBERS" {
-        config.disable_exponential_numbers = true;
+    if directive.starts_with("DISABLE_BINARY_NUMBERS") {
+        config.disable_binary_numbers = !is_disabled_off(&directive["DISABLE_BINARY_NUMBERS".len()..]);
+    } else if directive.starts_with("DISABLE_OCTAL_NUMBERS") {
+        config.disable_octal_numbers = !is_disabled_off(&directive["DISABLE_OCTAL_NUMBERS".len()..]);
+    } else if directive.starts_with("DISABLE_HEX_NUMBERS") {
+        config.disable_hex_numbers = !is_disabled_off(&directive["DISABLE_HEX_NUMBERS".len()..]);
+    } else if directive.starts_with("DISABLE_RADIX_NUMBERS") {
+        let off = is_disabled_off(&directive["DISABLE_RADIX_NUMBERS".len()..]);
+        config.disable_binary_numbers = !off;
+        config.disable_octal_numbers = !off;
+        config.disable_hex_numbers = !off;
+    } else if directive.starts_with("DISABLE_EXPONENTIAL_NUMBERS") {
+        config.disable_exponential_numbers = !is_disabled_off(&directive["DISABLE_EXPONENTIAL_NUMBERS".len()..]);
     } else if directive.starts_with("DECIMAL_SEPARATOR") {
         let rest = directive["DECIMAL_SEPARATOR".len()..].trim();
         config.decimal_separator = parse_single_char(rest, "DECIMAL_SEPARATOR")?;
@@ -303,6 +304,12 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
     }
     // Unknown directives silently ignored per spec.
     Ok(())
+}
+
+/// Returns true if the trailing argument of a DISABLE_* directive is `0`,
+/// meaning the flag should be turned off.  An empty trailing string means "on".
+fn is_disabled_off(rest: &str) -> bool {
+    rest.trim() == "0"
 }
 
 fn parse_single_char(s: &str, directive: &str) -> Result<char, Error> {
