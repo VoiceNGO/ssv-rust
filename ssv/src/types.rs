@@ -552,8 +552,8 @@ pub fn coerce(
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
             match s.as_str() {
-                "true" => Ok(Value::Bool(true)),
-                "false" => Ok(Value::Bool(false)),
+                "true" | "1" => Ok(Value::Bool(true)),
+                "false" | "0" => Ok(Value::Bool(false)),
                 _ => Err(Error::ConversionError {
                     field: field_name.to_string(),
                     value: raw.trim().to_string(),

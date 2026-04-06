@@ -168,18 +168,16 @@ fn bad_bool_throws() {
 fn empty_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\n | | | ";
     let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
-    assert_eq!(
-            age: 0i32,
-            score: 0.0f32,
+    assert_eq!(rows[0].age, 0i32);
+    assert_eq!(rows[0].score, 0.0f32);
 }
 
 #[test]
 fn missing_trailing_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\nOnlyName";
     let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
-    assert_eq!(
-            age: 0i32,
-            score: 0.0f32,
+    assert_eq!(rows[0].age, 0i32);
+    assert_eq!(rows[0].score, 0.0f32);
 }
 
 // ── Too many fields ───────────────────────────────────────────────────────────
@@ -206,14 +204,14 @@ fn parse_lists() {
 fn empty_list_field_is_empty_vec() {
     let src = "label:string | counts:int[] | flags:bool[]\nfoo | | ";
     let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0].counts, Vec::<i64>::new());
+    assert_eq!(rows[0].counts, Vec::<i32>::new());
 }
 
 #[test]
 fn missing_list_field_is_empty_vec() {
     let src = "label:string | counts:int[] | flags:bool[]\nfoo";
     let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0].counts, Vec::<i64>::new());
+    assert_eq!(rows[0].counts, Vec::<i32>::new());
     assert_eq!(rows[0].flags, Vec::<bool>::new());
 }
 
@@ -415,4 +413,38 @@ fn serialize_tuple_uses_second_delimiter() {
     let s = to_string(&pair).unwrap();
     let data_line = s.lines().nth(2).unwrap();
     assert_eq!(data_line, "p | 3;4");
+}
+
+// ── Bool: 0 / 1 support ───────────────────────────────────────────────────────
+
+#[test]
+fn bool_accepts_zero_and_one() {
+    let src = "
+name:string | active:bool
+Alice        | 1
+Bob          | 0
+";
+    let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].active, true);
+    assert_eq!(rows[1].active, false);
+}
+
+#[test]
+fn bool_rejects_other_values() {
+    let src = "
+name:string | active:bool
+Alice        | 2
+";
+    let result: Result<(Vec<Person>, _), _> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn bool_in_list_accepts_zero_and_one() {
+    let src = "
+label:string | flags:bool[]
+x            | 1;0;1
+";
+    let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].flags, vec![true, false, true]);
 }
