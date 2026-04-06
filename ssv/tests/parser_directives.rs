@@ -101,7 +101,25 @@ fn custom_escape_char_unknown_sequence_is_error() {
 }
 
 #[test]
-fn escape_char_conflicts_with_delimiter_is_error() {
+fn escape_char_conflicts_with_delimiter_escape_first() {
+    // ESCAPE_CHARACTER declared before DELIMITERS: delimiter must not equal escape char.
+    let src = "#! ESCAPE_CHARACTER ^\n#! DELIMITERS | ^\nlabel:string\nhello";
+    let result: Result<(Vec<Row>, _), _> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn escape_char_conflicts_with_delimiter_delimiters_first() {
+    // DELIMITERS declared before ESCAPE_CHARACTER: escape char must not equal any delimiter.
+    let src = "#! DELIMITERS | ^\n#! ESCAPE_CHARACTER ^\nlabel:string\nhello";
+    let result: Result<(Vec<Row>, _), _> = from_str(src);
+    assert!(result.is_err());
+}
+
+#[test]
+fn escape_char_conflicts_with_default_delimiter() {
+    // Default delimiter is `|`; setting escape char to `|` must be rejected
+    // even without an explicit DELIMITERS line.
     let src = "#! ESCAPE_CHARACTER |\nlabel:string\nhello";
     let result: Result<(Vec<Row>, _), _> = from_str(src);
     assert!(result.is_err());
