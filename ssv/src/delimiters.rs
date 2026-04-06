@@ -1,5 +1,5 @@
-use std::collections::HashSet;
 use crate::error::Error;
+use std::collections::HashSet;
 
 pub const DEFAULT_DELIMITERS: &[char] = &['|', ';'];
 
@@ -10,9 +10,10 @@ pub fn validate(delimiters: &[char]) -> Result<(), Error> {
     let mut seen = HashSet::new();
     for &c in delimiters {
         if !seen.insert(c) {
-            return Err(Error::InvalidHeader(
-                format!("duplicate delimiter {:?} in DELIMITERS line", c),
-            ));
+            return Err(Error::InvalidHeader(format!(
+                "duplicate delimiter {:?} in DELIMITERS line",
+                c
+            )));
         }
         if c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || c == '\\' || c == '#' {
             return Err(Error::IllegalDelimiter(c));

@@ -16,7 +16,9 @@ use crate::{
 pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     let (delimiters, header, data_lines) = split_header_and_data(src)?;
 
-    let config = Config { delimiters: delimiters.clone() };
+    let config = Config {
+        delimiters: delimiters.clone(),
+    };
     let field_defs = parse_header(header, delimiters[0])?;
 
     let mut rows: Vec<T> = Vec::new();
@@ -40,7 +42,11 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
         // depth=1 because delimiters[0] was just used for column splitting.
         let mut pairs: Vec<(&str, Value)> = Vec::with_capacity(n_header);
         for (i, def) in field_defs.iter().enumerate() {
-            let raw = if i < n_fields { raw_fields[i].trim() } else { "" };
+            let raw = if i < n_fields {
+                raw_fields[i].trim()
+            } else {
+                ""
+            };
             let value = coerce(raw, &def.name, &def.ty, &delimiters, 1)
                 .map_err(|e| e.with_field(&def.name))?;
             pairs.push((def.name.as_str(), value));

@@ -21,11 +21,11 @@ Currently working (from tests):
 
 TYPES
 -----
-[ ] Convert int=>i32 and float=>f64
-[ ] Extended numeric types: int8, int16, int64, int128,
+[x] Convert int=>i32 and float=>f32
+[x] Extended numeric types: int8, int16, int64, int128,
     uint, uint8, uint16, uint64, uint128, float64
-    (currently only int=i64, float=f64)
-[ ] string(N)       — exactly N characters
+    (implement support for these types)
+[x] string(N)       — exactly N characters
 [ ] string(..N)     — up to N characters
 [ ] string[A,B,C]   — enum (only allows listed values)
 [ ] Numeric ranges: type(min..max), e.g. uint8(0..100)

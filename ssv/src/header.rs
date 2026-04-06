@@ -1,10 +1,13 @@
-use crate::{error::Error, types::{FieldType, parse_type}};
+use crate::{
+    error::Error,
+    types::{FieldType, parse_type},
+};
 
 /// One field declaration from the header row.
 #[derive(Debug, Clone)]
 pub struct FieldDef {
     pub name: String,
-    pub ty:   FieldType,
+    pub ty: FieldType,
 }
 
 /// Parse the header line, splitting only on `primary_delimiter`.
@@ -22,15 +25,19 @@ pub fn parse_header(line: &str, primary_delimiter: char) -> Result<Vec<FieldDef>
     for raw in raw_fields {
         let raw = raw.trim();
         if raw.is_empty() {
-            return Err(Error::InvalidHeader(
-                format!("empty field declaration (did you add a trailing {:?}?)", primary_delimiter),
-            ));
+            return Err(Error::InvalidHeader(format!(
+                "empty field declaration (did you add a trailing {:?}?)",
+                primary_delimiter
+            )));
         }
 
         // Split on the FIRST `:` only — field names may not contain `:` but
         // type expressions never start with it, so this is unambiguous.
         let colon = raw.find(':').ok_or_else(|| {
-            Error::InvalidHeader(format!("field {:?} has no type annotation (expected name:type)", raw))
+            Error::InvalidHeader(format!(
+                "field {:?} has no type annotation (expected name:type)",
+                raw
+            ))
         })?;
 
         let name = raw[..colon].trim().to_string();

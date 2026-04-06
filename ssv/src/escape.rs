@@ -47,12 +47,12 @@ pub fn unescape(s: &str, delimiters: &[char]) -> Result<String, Error> {
             '\\' => {
                 let escaped = match chars.next() {
                     Some('\\') => '\\',
-                    Some('n')  => '\n',
-                    Some(' ')  => ' ',
-                    Some('t')  => '\t',
+                    Some('n') => '\n',
+                    Some(' ') => ' ',
+                    Some('t') => '\t',
                     Some(d) if delimiters.contains(&d) => d,
                     Some(other) => return Err(Error::UnknownEscapeSequence(other)),
-                    None        => return Err(Error::UnknownEscapeSequence('\\')),
+                    None => return Err(Error::UnknownEscapeSequence('\\')),
                 };
                 out.push_str(&pending_ws);
                 pending_ws.clear();
@@ -100,7 +100,7 @@ pub fn check_no_remaining_delimiters(
 /// spaces or tabs (so they survive the parser's structural whitespace trim).
 pub fn escape_value(s: &str, delimiters: &[char]) -> String {
     // Byte offsets of structural whitespace boundaries.
-    let leading  = s.len() - s.trim_start_matches(|c: char| c == ' ' || c == '\t').len();
+    let leading = s.len() - s.trim_start_matches(|c: char| c == ' ' || c == '\t').len();
     let trailing_start = s.trim_end_matches(|c: char| c == ' ' || c == '\t').len();
 
     let mut out = String::with_capacity(s.len() + 8);
@@ -109,9 +109,12 @@ pub fn escape_value(s: &str, delimiters: &[char]) -> String {
         match c {
             '\\' => out.push_str("\\\\"),
             '\n' => out.push_str("\\n"),
-            ' ' if at_edge  => out.push_str("\\ "),
+            ' ' if at_edge => out.push_str("\\ "),
             '\t' if at_edge => out.push_str("\\t"),
-            c if delimiters.contains(&c) => { out.push('\\'); out.push(c); }
+            c if delimiters.contains(&c) => {
+                out.push('\\');
+                out.push(c);
+            }
             c => out.push(c),
         }
     }

@@ -10,14 +10,11 @@ pub mod types;
 
 pub use config::Config;
 pub use error::Error;
+pub use ssv_derive::{FromRow, ToRow};
 pub use traits::{FromRow, SsvType, ToRow};
 pub use types::{FieldType, Value};
-pub use ssv_derive::{FromRow, ToRow};
 
-use std::{
-    fs,
-    path::Path,
-};
+use std::{fs, path::Path};
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
@@ -44,10 +41,7 @@ pub fn to_string<T: ToRow>(data: &(Vec<T>, Config)) -> Result<String, Error> {
 }
 
 /// Serialize a `(Vec<T>, Config)` pair and write to a file.
-pub fn to_file<T: ToRow>(
-    path: impl AsRef<Path>,
-    data: &(Vec<T>, Config),
-) -> Result<(), Error> {
+pub fn to_file<T: ToRow>(path: impl AsRef<Path>, data: &(Vec<T>, Config)) -> Result<(), Error> {
     let content = to_string(data)?;
     fs::write(path, content)?;
     Ok(())

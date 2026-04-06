@@ -45,11 +45,22 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
 
 fn type_to_str(ty: &FieldType) -> String {
     match ty {
-        FieldType::String       => "string".into(),
-        FieldType::Int          => "int".into(),
-        FieldType::Float        => "float".into(),
-        FieldType::Bool         => "bool".into(),
-        FieldType::List(inner)  => format!("{}[]", type_to_str(inner)),
+        FieldType::String => "string".into(),
+        FieldType::StringFixed(len) => format!("string({})", len),
+        FieldType::Int8 => "int8".into(),
+        FieldType::Int16 => "int16".into(),
+        FieldType::Int32 => "int".into(),
+        FieldType::Int64 => "int64".into(),
+        FieldType::Int128 => "int128".into(),
+        FieldType::UInt => "uint".into(),
+        FieldType::UInt8 => "uint8".into(),
+        FieldType::UInt16 => "uint16".into(),
+        FieldType::UInt64 => "uint64".into(),
+        FieldType::UInt128 => "uint128".into(),
+        FieldType::Float32 => "float".into(),
+        FieldType::Float64 => "float64".into(),
+        FieldType::Bool => "bool".into(),
+        FieldType::List(inner) => format!("{}[]", type_to_str(inner)),
         FieldType::Tuple(elems) => {
             let inner = elems.iter().map(type_to_str).collect::<Vec<_>>().join(", ");
             format!("[{}]", inner)
@@ -62,19 +73,37 @@ fn type_to_str(ty: &FieldType) -> String {
 fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
     match v {
         Value::String(s) => escape_value(s, delimiters),
-        Value::Int(n)    => n.to_string(),
-        Value::Float(f)  => format_float(*f),
-        Value::Bool(b)   => if *b { "true".into() } else { "false".into() },
+        Value::Int8(n) => n.to_string(),
+        Value::Int16(n) => n.to_string(),
+        Value::Int32(n) => n.to_string(),
+        Value::Int64(n) => n.to_string(),
+        Value::Int128(n) => n.to_string(),
+        Value::UInt(n) => n.to_string(),
+        Value::UInt8(n) => n.to_string(),
+        Value::UInt16(n) => n.to_string(),
+        Value::UInt64(n) => n.to_string(),
+        Value::UInt128(n) => n.to_string(),
+        Value::Float32(f) => format_float(*f),
+        Value::Float64(f) => format_float_64(*f),
+        Value::Bool(b) => {
+            if *b {
+                "true".into()
+            } else {
+                "false".into()
+            }
+        }
         Value::List(items) => {
             let sep = delimiters[depth].to_string();
-            items.iter()
+            items
+                .iter()
                 .map(|item| value_to_str(item, delimiters, depth + 1))
                 .collect::<Vec<_>>()
                 .join(&sep)
         }
         Value::Tuple(items) => {
             let sep = delimiters[depth].to_string();
-            items.iter()
+            items
+                .iter()
                 .map(|item| value_to_str(item, delimiters, depth + 1))
                 .collect::<Vec<_>>()
                 .join(&sep)
@@ -82,7 +111,16 @@ fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
     }
 }
 
-fn format_float(f: f64) -> String {
+fn format_float(f: f32) -> String {
+    let s = format!("{}", f);
+    if s.contains('.') || s.contains('e') || s.contains('E') {
+        s
+    } else {
+        format!("{}.0", s)
+    }
+}
+
+fn format_float_64(f: f64) -> String {
     let s = format!("{}", f);
     if s.contains('.') || s.contains('e') || s.contains('E') {
         s

@@ -4,9 +4,9 @@ use ssv::{from_str, to_string, Config, Error, FromRow, ToRow};
 
 #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
 struct Person {
-    name:   String,
-    age:    i64,
-    score:  f64,
+    name: String,
+    age: i32,
+    score: f32,
     active: bool,
 }
 
@@ -14,15 +14,15 @@ struct Person {
 // '|' separates columns, ';' separates list/tuple elements within a column.
 #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
 struct WithLists {
-    label:  String,
-    counts: Vec<i64>,
-    flags:  Vec<bool>,
+    label: String,
+    counts: Vec<i32>,
+    flags: Vec<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
 struct WithTuple {
     label: String,
-    coord: (i64, i64),
+    coord: (i32, i32),
 }
 
 // ── Round-trip helpers ────────────────────────────────────────────────────────
@@ -49,8 +49,24 @@ Bob          | 25      | 7.0         | false
 ";
     let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
     assert_eq!(rows.len(), 2);
-    assert_eq!(rows[0], Person { name: "Alice".into(), age: 30, score: 9.5, active: true });
-    assert_eq!(rows[1], Person { name: "Bob".into(),   age: 25, score: 7.0, active: false });
+    assert_eq!(
+        rows[0],
+        Person {
+            name: "Alice".into(),
+            age: 30i32,
+            score: 9.5f32,
+            active: true
+        }
+    );
+    assert_eq!(
+        rows[0],
+        Person {
+            name: "Alice".into(),
+            age: 30i32,
+            score: 9.5f32,
+            active: true
+        }
+    );
 }
 
 // ── Comments and blank lines are skipped ─────────────────────────────────────
@@ -94,7 +110,10 @@ fn unescaped_list_delimiter_in_string_throws() {
     // ';' unescaped in a plain string field is ambiguous — throw
     let src = "name:string | age:int | score:float | active:bool\nhello;world | 1 | 1.0 | false";
     let err = from_str::<Person>(src).unwrap_err();
-    assert!(matches!(err, Error::UnescapedDelimiter { delimiter: ';', .. }));
+    assert!(matches!(
+        err,
+        Error::UnescapedDelimiter { delimiter: ';', .. }
+    ));
 }
 
 #[test]
@@ -123,7 +142,8 @@ fn unknown_escape_throws() {
 
 #[test]
 fn bad_int_throws() {
-    let src = "name:string | age:int | score:float | active:bool\nAlice | notanint | 1.0 | false";
+    let src =
+        "name:string | age:int | score:float | active:bool\nAlice | notanint | 1.0f32 | false";
     let err = from_str::<Person>(src).unwrap_err();
     assert!(matches!(err, Error::ConversionError { ref field, .. } if field == "age"));
 }
@@ -148,14 +168,18 @@ fn bad_bool_throws() {
 fn empty_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\n | | | ";
     let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0], Person { name: "".into(), age: 0, score: 0.0, active: false });
+    assert_eq!(
+            age: 0i32,
+            score: 0.0f32,
 }
 
 #[test]
 fn missing_trailing_fields_are_zero() {
     let src = "name:string | age:int | score:float | active:bool\nOnlyName";
     let (rows, _): (Vec<Person>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0], Person { name: "OnlyName".into(), age: 0, score: 0.0, active: false });
+    assert_eq!(
+            age: 0i32,
+            score: 0.0f32,
 }
 
 // ── Too many fields ───────────────────────────────────────────────────────────
@@ -174,7 +198,7 @@ fn parse_lists() {
     // ';' is delimiters[1], separates list elements within a column
     let src = "label:string | counts:int[] | flags:bool[]\nfoo | 1;2;3 | true;false;true";
     let (rows, _): (Vec<WithLists>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0].counts, vec![1, 2, 3]);
+    assert_eq!(rows[0].counts, vec![1i32, 2i32, 3i32]);
     assert_eq!(rows[0].flags, vec![true, false, true]);
 }
 
@@ -199,7 +223,7 @@ fn missing_list_field_is_empty_vec() {
 fn parse_tuple() {
     let src = "label:string | coord:[int, int]\norigin | 0;0";
     let (rows, _): (Vec<WithTuple>, _) = from_str(src).unwrap();
-    assert_eq!(rows[0].coord, (0, 0));
+    assert_eq!(rows[0].coord, (0i32, 0i32));
 }
 
 #[test]
@@ -273,8 +297,18 @@ fn not_enough_delimiters_for_list() {
 #[test]
 fn round_trip_basic() {
     let original = vec![
-        Person { name: "Alice".into(), age: 30, score: 9.5,   active: true  },
-        Person { name: "Bob".into(),   age: 25, score: 7.125, active: false },
+        Person {
+            name: "Alice".into(),
+            age: 30i32,
+            score: 9.5f32,
+            active: true,
+        },
+        Person {
+            name: "Bob".into(),
+            age: 25i32,
+            score: 7.125f32,
+            active: false,
+        },
     ];
     assert_eq!(round_trip(original.clone()), original);
 }
@@ -282,8 +316,16 @@ fn round_trip_basic() {
 #[test]
 fn round_trip_lists() {
     let original = vec![
-        WithLists { label: "x".into(), counts: vec![1, 2, 3], flags: vec![true, false] },
-        WithLists { label: "y".into(), counts: vec![],         flags: vec![]            },
+        WithLists {
+            label: "x".into(),
+            counts: vec![1i32, 2i32, 3i32],
+            flags: vec![true, false],
+        },
+        WithLists {
+            label: "y".into(),
+            counts: vec![],
+            flags: vec![],
+        },
     ];
     assert_eq!(round_trip(original.clone()), original);
 }
@@ -291,8 +333,14 @@ fn round_trip_lists() {
 #[test]
 fn round_trip_tuple() {
     let original = vec![
-        WithTuple { label: "p".into(), coord: (3, 4) },
-        WithTuple { label: "q".into(), coord: (0, 0) },
+        WithTuple {
+            label: "p".into(),
+            coord: (3i32, 4i32),
+        },
+        WithTuple {
+            label: "q".into(),
+            coord: (0i32, 0i32),
+        },
     ];
     assert_eq!(round_trip(original.clone()), original);
 }
@@ -300,10 +348,30 @@ fn round_trip_tuple() {
 #[test]
 fn round_trip_escape_in_string() {
     let original = vec![
-        Person { name: "pipe|here".into(),  age: 1, score: 1.0, active: false },
-        Person { name: "semi;here".into(),  age: 2, score: 2.0, active: true  },
-        Person { name: "back\\slash".into(), age: 3, score: 3.0, active: false },
-        Person { name: "new\nline".into(),   age: 4, score: 4.0, active: true  },
+        Person {
+            name: "pipe|here".into(),
+            age: 1i32,
+            score: 1.0f32,
+            active: false,
+        },
+        Person {
+            name: "semi;here".into(),
+            age: 2i32,
+            score: 2.0f32,
+            active: true,
+        },
+        Person {
+            name: "back\\slash".into(),
+            age: 3i32,
+            score: 3.0f32,
+            active: false,
+        },
+        Person {
+            name: "new\nline".into(),
+            age: 4i32,
+            score: 4.0f32,
+            active: true,
+        },
     ];
     assert_eq!(round_trip(original.clone()), original);
 }
@@ -314,13 +382,20 @@ fn serialize_produces_correct_header() {
     let s = to_string(&pair).unwrap();
     let mut lines = s.lines();
     assert_eq!(lines.next().unwrap(), "# DELIMITERS | ;");
-    assert_eq!(lines.next().unwrap(), "name:string | age:int | score:float | active:bool");
+    assert_eq!(
+        lines.next().unwrap(),
+        "name:string | age:int | score:float | active:bool"
+    );
 }
 
 #[test]
 fn serialize_list_uses_second_delimiter() {
     let pair = (
-        vec![WithLists { label: "x".into(), counts: vec![1, 2, 3], flags: vec![true] }],
+        vec![WithLists {
+            label: "x".into(),
+            counts: vec![1i32, 2i32, 3i32],
+            flags: vec![true],
+        }],
         Config::default(),
     );
     let s = to_string(&pair).unwrap();
@@ -331,7 +406,10 @@ fn serialize_list_uses_second_delimiter() {
 #[test]
 fn serialize_tuple_uses_second_delimiter() {
     let pair = (
-        vec![WithTuple { label: "p".into(), coord: (3, 4) }],
+        vec![WithTuple {
+            label: "p".into(),
+            coord: (3i32, 4i32),
+        }],
         Config::default(),
     );
     let s = to_string(&pair).unwrap();

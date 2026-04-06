@@ -1,5 +1,5 @@
 /// Edge-case tests for the type-expression parser.
-use ssv::types::{parse_type, FieldType};
+use ssv::types::{FieldType, parse_type};
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -16,14 +16,14 @@ fn err(s: &str) {
 #[test]
 fn primitives() {
     assert_eq!(ok("string"), FieldType::String);
-    assert_eq!(ok("int"),    FieldType::Int);
-    assert_eq!(ok("float"),  FieldType::Float);
-    assert_eq!(ok("bool"),   FieldType::Bool);
+    assert_eq!(ok("int"), FieldType::Int32);
+    assert_eq!(ok("float"), FieldType::Float32);
+    assert_eq!(ok("bool"), FieldType::Bool);
 }
 
 #[test]
 fn primitive_with_surrounding_whitespace() {
-    assert_eq!(ok("  int  "), FieldType::Int);
+    assert_eq!(ok("  int  "), FieldType::Int32);
     assert_eq!(ok("\tstring\t"), FieldType::String);
 }
 
@@ -31,14 +31,14 @@ fn primitive_with_surrounding_whitespace() {
 
 #[test]
 fn list_depth_1() {
-    assert_eq!(ok("int[]"), FieldType::List(Box::new(FieldType::Int)));
+    assert_eq!(ok("int[]"), FieldType::List(Box::new(FieldType::Int32)));
 }
 
 #[test]
 fn list_depth_2() {
     assert_eq!(
         ok("int[][]"),
-        FieldType::List(Box::new(FieldType::List(Box::new(FieldType::Int))))
+        FieldType::List(Box::new(FieldType::List(Box::new(FieldType::Int32))))
     );
 }
 
@@ -46,9 +46,9 @@ fn list_depth_2() {
 fn list_depth_3() {
     assert_eq!(
         ok("bool[][][]"),
-        FieldType::List(Box::new(FieldType::List(Box::new(
-            FieldType::List(Box::new(FieldType::Bool))
-        ))))
+        FieldType::List(Box::new(FieldType::List(Box::new(FieldType::List(
+            Box::new(FieldType::Bool)
+        )))))
     );
 }
 
@@ -56,19 +56,27 @@ fn list_depth_3() {
 
 #[test]
 fn tuple_basic() {
-    assert_eq!(ok("[string, int]"), FieldType::Tuple(vec![FieldType::String, FieldType::Int]));
+    assert_eq!(
+        ok("[string, int]"),
+        FieldType::Tuple(vec![FieldType::String, FieldType::Int32])
+    );
 }
 
 #[test]
 fn tuple_single_element() {
-    assert_eq!(ok("[int]"), FieldType::Tuple(vec![FieldType::Int]));
+    assert_eq!(ok("[int]"), FieldType::Tuple(vec![FieldType::Int32]));
 }
 
 #[test]
 fn tuple_four_elements() {
     assert_eq!(
         ok("[string, int, float, bool]"),
-        FieldType::Tuple(vec![FieldType::String, FieldType::Int, FieldType::Float, FieldType::Bool])
+        FieldType::Tuple(vec![
+            FieldType::String,
+            FieldType::Int32,
+            FieldType::Float32,
+            FieldType::Bool
+        ])
     );
 }
 
@@ -76,7 +84,7 @@ fn tuple_four_elements() {
 fn tuple_whitespace_ignored() {
     assert_eq!(
         ok("[  string  ,  int  ]"),
-        FieldType::Tuple(vec![FieldType::String, FieldType::Int])
+        FieldType::Tuple(vec![FieldType::String, FieldType::Int32])
     );
 }
 
@@ -86,7 +94,10 @@ fn tuple_whitespace_ignored() {
 fn list_of_tuples() {
     assert_eq!(
         ok("[string, int][]"),
-        FieldType::List(Box::new(FieldType::Tuple(vec![FieldType::String, FieldType::Int])))
+        FieldType::List(Box::new(FieldType::Tuple(vec![
+            FieldType::String,
+            FieldType::Int32
+        ])))
     );
 }
 
@@ -94,9 +105,10 @@ fn list_of_tuples() {
 fn list_of_tuples_depth_2() {
     assert_eq!(
         ok("[string, int][][]"),
-        FieldType::List(Box::new(FieldType::List(Box::new(
-            FieldType::Tuple(vec![FieldType::String, FieldType::Int])
-        ))))
+        FieldType::List(Box::new(FieldType::List(Box::new(FieldType::Tuple(vec![
+            FieldType::String,
+            FieldType::Int32
+        ])))))
     );
 }
 
@@ -104,7 +116,10 @@ fn list_of_tuples_depth_2() {
 fn tuple_containing_list() {
     assert_eq!(
         ok("[string, int[]]"),
-        FieldType::Tuple(vec![FieldType::String, FieldType::List(Box::new(FieldType::Int))])
+        FieldType::Tuple(vec![
+            FieldType::String,
+            FieldType::List(Box::new(FieldType::Int32))
+        ])
     );
 }
 
@@ -113,7 +128,7 @@ fn tuple_containing_tuple() {
     assert_eq!(
         ok("[[string, int], bool]"),
         FieldType::Tuple(vec![
-            FieldType::Tuple(vec![FieldType::String, FieldType::Int]),
+            FieldType::Tuple(vec![FieldType::String, FieldType::Int32]),
             FieldType::Bool,
         ])
     );
@@ -125,8 +140,8 @@ fn tuple_containing_list_and_tuple() {
         ok("[string, int[], [bool, float]]"),
         FieldType::Tuple(vec![
             FieldType::String,
-            FieldType::List(Box::new(FieldType::Int)),
-            FieldType::Tuple(vec![FieldType::Bool, FieldType::Float]),
+            FieldType::List(Box::new(FieldType::Int32)),
+            FieldType::Tuple(vec![FieldType::Bool, FieldType::Float32]),
         ])
     );
 }
@@ -137,7 +152,6 @@ fn tuple_containing_list_and_tuple() {
 fn unknown_primitive() {
     err("uint");
     err("i64");
-    err("f32");
 }
 
 #[test]

@@ -1,11 +1,25 @@
-use crate::{error::Error, escape::{split_on, unescape, check_no_remaining_delimiters}};
+use crate::{
+    error::Error,
+    escape::{check_no_remaining_delimiters, split_on, unescape},
+};
 
 /// The type declared for a field in the SSV header.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FieldType {
     String,
-    Int,
-    Float,
+    StringFixed(usize),
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    Int128,
+    UInt,
+    UInt8,
+    UInt16,
+    UInt64,
+    UInt128,
+    Float32,
+    Float64,
     Bool,
     List(Box<FieldType>),
     Tuple(Vec<FieldType>),
@@ -15,8 +29,18 @@ pub enum FieldType {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
     String(String),
-    Int(i64),
-    Float(f64),
+    Int8(i8),
+    Int16(i16),
+    Int32(i32),
+    Int64(i64),
+    Int128(i128),
+    UInt(usize), // 'usize' is the default 'uint' in Rust
+    UInt8(u8),
+    UInt16(u16),
+    UInt64(u64),
+    UInt128(u128),
+    Float32(f32),
+    Float64(f64),
     Bool(bool),
     List(Vec<Value>),
     Tuple(Vec<Value>),
@@ -34,9 +58,31 @@ impl Value {
         }
     }
 
-    pub fn as_int(&self) -> Result<i64, Error> {
+    pub fn as_int8(&self) -> Result<i8, Error> {
         match self {
-            Value::Int(n) => Ok(*n),
+            Value::Int8(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int8".into(),
+            }),
+        }
+    }
+
+    pub fn as_int16(&self) -> Result<i16, Error> {
+        match self {
+            Value::Int16(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int16".into(),
+            }),
+        }
+    }
+
+    pub fn as_int32(&self) -> Result<i32, Error> {
+        match self {
+            Value::Int32(n) => Ok(*n),
             other => Err(Error::ConversionError {
                 field: String::new(),
                 value: format!("{:?}", other),
@@ -45,13 +91,101 @@ impl Value {
         }
     }
 
-    pub fn as_float(&self) -> Result<f64, Error> {
+    pub fn as_int64(&self) -> Result<i64, Error> {
         match self {
-            Value::Float(f) => Ok(*f),
+            Value::Int64(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int64".into(),
+            }),
+        }
+    }
+
+    pub fn as_int128(&self) -> Result<i128, Error> {
+        match self {
+            Value::Int128(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "int128".into(),
+            }),
+        }
+    }
+
+    pub fn as_uint(&self) -> Result<usize, Error> {
+        match self {
+            Value::UInt(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint".into(),
+            }),
+        }
+    }
+
+    pub fn as_uint8(&self) -> Result<u8, Error> {
+        match self {
+            Value::UInt8(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint8".into(),
+            }),
+        }
+    }
+
+    pub fn as_uint16(&self) -> Result<u16, Error> {
+        match self {
+            Value::UInt16(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint16".into(),
+            }),
+        }
+    }
+
+    pub fn as_uint64(&self) -> Result<u64, Error> {
+        match self {
+            Value::UInt64(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint64".into(),
+            }),
+        }
+    }
+
+    pub fn as_uint128(&self) -> Result<u128, Error> {
+        match self {
+            Value::UInt128(n) => Ok(*n),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "uint128".into(),
+            }),
+        }
+    }
+
+    pub fn as_float32(&self) -> Result<f32, Error> {
+        match self {
+            Value::Float32(f) => Ok(*f),
             other => Err(Error::ConversionError {
                 field: String::new(),
                 value: format!("{:?}", other),
                 expected: "float".into(),
+            }),
+        }
+    }
+
+    pub fn as_float64(&self) -> Result<f64, Error> {
+        match self {
+            Value::Float64(f) => Ok(*f),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "float64".into(),
             }),
         }
     }
@@ -107,18 +241,20 @@ fn validate_brackets(s: &str) -> Result<(), Error> {
             ']' => {
                 depth -= 1;
                 if depth < 0 {
-                    return Err(Error::InvalidHeader(
-                        format!("unmatched ']' in type expression {:?}", s),
-                    ));
+                    return Err(Error::InvalidHeader(format!(
+                        "unmatched ']' in type expression {:?}",
+                        s
+                    )));
                 }
             }
             _ => {}
         }
     }
     if depth != 0 {
-        return Err(Error::InvalidHeader(
-            format!("unclosed '[' in type expression {:?}", s),
-        ));
+        return Err(Error::InvalidHeader(format!(
+            "unclosed '[' in type expression {:?}",
+            s
+        )));
     }
     Ok(())
 }
@@ -145,9 +281,7 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         // since if it started with `[` and brackets are balanced it must close.
         let inner = s[1..s.len() - 1].trim();
         if inner.is_empty() {
-            return Err(Error::InvalidHeader(
-                "empty tuple '[]' is not valid".into(),
-            ));
+            return Err(Error::InvalidHeader("empty tuple '[]' is not valid".into()));
         }
         let parts = split_tuple_parts(inner);
         let types = parts
@@ -157,12 +291,37 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         return Ok(FieldType::Tuple(types));
     }
 
+    // Handle fixed-length string: string(N)
+    if s.starts_with("string(") && s.ends_with(')') {
+        let inner = &s["string(".len()..s.len() - 1];
+        if let Ok(len) = inner.parse::<usize>() {
+            return Ok(FieldType::StringFixed(len));
+        } else {
+            return Err(Error::InvalidHeader(format!(
+                "invalid fixed-length string format: {:?}",
+                s
+            )));
+        }
+    }
+
     match s {
         "string" => Ok(FieldType::String),
-        "int"    => Ok(FieldType::Int),
-        "float"  => Ok(FieldType::Float),
-        "bool"   => Ok(FieldType::Bool),
-        other    => Err(Error::UnknownType(other.to_string())),
+        "int8" => Ok(FieldType::Int8),
+        "int16" => Ok(FieldType::Int16),
+        "int" => Ok(FieldType::Int32),
+        "int32" => Ok(FieldType::Int32),
+        "int64" => Ok(FieldType::Int64),
+        "int128" => Ok(FieldType::Int128),
+        "uint" => Ok(FieldType::UInt),
+        "uint8" => Ok(FieldType::UInt8),
+        "uint16" => Ok(FieldType::UInt16),
+        "uint64" => Ok(FieldType::UInt64),
+        "uint128" => Ok(FieldType::UInt128),
+        "float" => Ok(FieldType::Float32),
+        "float32" => Ok(FieldType::Float32),
+        "float64" => Ok(FieldType::Float64),
+        "bool" => Ok(FieldType::Bool),
+        other => Err(Error::UnknownType(other.to_string())),
     }
 }
 
@@ -213,29 +372,155 @@ pub fn coerce(
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             Ok(Value::String(unescape(raw, delimiters)?))
         }
-        FieldType::Int => {
+        FieldType::StringFixed(expected_len) => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<i64>().map(Value::Int).map_err(|_| Error::ConversionError {
-                field: field_name.to_string(),
-                value: raw.trim().to_string(),
-                expected: "int".into(),
-            })
+            if s.len() != *expected_len {
+                return Err(Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: format!("string of exactly {} characters", expected_len),
+                });
+            }
+            Ok(Value::String(s))
         }
-        FieldType::Float => {
+        FieldType::Int8 => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
-            s.parse::<f64>().map(Value::Float).map_err(|_| Error::ConversionError {
-                field: field_name.to_string(),
-                value: raw.trim().to_string(),
-                expected: "float".into(),
-            })
+            s.parse::<i8>()
+                .map(Value::Int8)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "int8".into(),
+                })
+        }
+        FieldType::Int16 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<i16>()
+                .map(Value::Int16)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "int16".into(),
+                })
+        }
+        FieldType::Int32 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<i32>()
+                .map(Value::Int32)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "int".into(),
+                })
+        }
+        FieldType::Int64 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<i64>()
+                .map(Value::Int64)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "int64".into(),
+                })
+        }
+        FieldType::Int128 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<i128>()
+                .map(Value::Int128)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "int128".into(),
+                })
+        }
+        FieldType::UInt => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<usize>()
+                .map(Value::UInt)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "uint".into(),
+                })
+        }
+        FieldType::UInt8 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<u8>()
+                .map(Value::UInt8)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "uint8".into(),
+                })
+        }
+        FieldType::UInt16 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<u16>()
+                .map(Value::UInt16)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "uint16".into(),
+                })
+        }
+        FieldType::UInt64 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<u64>()
+                .map(Value::UInt64)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "uint64".into(),
+                })
+        }
+        FieldType::UInt128 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<u128>()
+                .map(Value::UInt128)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "uint128".into(),
+                })
+        }
+        FieldType::Float32 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<f32>()
+                .map(Value::Float32)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "float".into(),
+                })
+        }
+        FieldType::Float64 => {
+            check_no_remaining_delimiters(raw, field_name, remaining)?;
+            let s = unescape(raw, delimiters)?;
+            s.parse::<f64>()
+                .map(Value::Float64)
+                .map_err(|_| Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: "float64".into(),
+                })
         }
         FieldType::Bool => {
             check_no_remaining_delimiters(raw, field_name, remaining)?;
             let s = unescape(raw, delimiters)?;
             match s.as_str() {
-                "true"  => Ok(Value::Bool(true)),
+                "true" => Ok(Value::Bool(true)),
                 "false" => Ok(Value::Bool(false)),
                 _ => Err(Error::ConversionError {
                     field: field_name.to_string(),
@@ -246,17 +531,24 @@ pub fn coerce(
         }
         FieldType::List(elem_ty) => {
             if depth >= delimiters.len() {
-                return Err(Error::NotEnoughDelimiters { depth, available: delimiters.len() });
+                return Err(Error::NotEnoughDelimiters {
+                    depth,
+                    available: delimiters.len(),
+                });
             }
             let parts = split_on(raw.trim(), delimiters[depth]);
-            parts.iter()
+            parts
+                .iter()
                 .map(|p| coerce(p, field_name, elem_ty, delimiters, depth + 1))
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::List)
         }
         FieldType::Tuple(elem_types) => {
             if depth >= delimiters.len() {
-                return Err(Error::NotEnoughDelimiters { depth, available: delimiters.len() });
+                return Err(Error::NotEnoughDelimiters {
+                    depth,
+                    available: delimiters.len(),
+                });
             }
             let parts = split_on(raw.trim(), delimiters[depth]);
             let parts = strip_trailing_empty_strs(&parts);
@@ -267,7 +559,9 @@ pub fn coerce(
                     expected: format!("tuple of {} elements", elem_types.len()),
                 });
             }
-            elem_types.iter().enumerate()
+            elem_types
+                .iter()
+                .enumerate()
                 .map(|(i, ty)| {
                     let raw = parts.get(i).copied().unwrap_or("");
                     coerce(raw.trim(), field_name, ty, delimiters, depth + 1)
@@ -280,11 +574,22 @@ pub fn coerce(
 
 fn zero_value(ty: &FieldType) -> Value {
     match ty {
-        FieldType::String       => Value::String(String::new()),
-        FieldType::Int          => Value::Int(0),
-        FieldType::Float        => Value::Float(0.0),
-        FieldType::Bool         => Value::Bool(false),
-        FieldType::List(_)      => Value::List(vec![]),
+        FieldType::String => Value::String(String::new()),
+        FieldType::StringFixed(len) => Value::String(" ".repeat(*len)),
+        FieldType::Int8 => Value::Int8(0),
+        FieldType::Int16 => Value::Int16(0),
+        FieldType::Int32 => Value::Int32(0),
+        FieldType::Int64 => Value::Int64(0),
+        FieldType::Int128 => Value::Int128(0),
+        FieldType::UInt => Value::UInt(0),
+        FieldType::UInt8 => Value::UInt8(0),
+        FieldType::UInt16 => Value::UInt16(0),
+        FieldType::UInt64 => Value::UInt64(0),
+        FieldType::UInt128 => Value::UInt128(0),
+        FieldType::Float32 => Value::Float32(0.0),
+        FieldType::Float64 => Value::Float64(0.0),
+        FieldType::Bool => Value::Bool(false),
+        FieldType::List(_) => Value::List(vec![]),
         FieldType::Tuple(types) => Value::Tuple(types.iter().map(zero_value).collect()),
     }
 }

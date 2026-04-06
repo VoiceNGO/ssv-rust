@@ -7,6 +7,8 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { delimiters: DEFAULT_DELIMITERS.to_vec() }
+        Config {
+            delimiters: DEFAULT_DELIMITERS.to_vec(),
+        }
     }
 }

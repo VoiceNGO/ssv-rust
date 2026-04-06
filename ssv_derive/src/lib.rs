@@ -1,6 +1,6 @@
 use proc_macro::TokenStream;
 use quote::quote;
-use syn::{parse_macro_input, Data, DeriveInput, Fields, Ident};
+use syn::{Data, DeriveInput, Fields, Ident, parse_macro_input};
 
 // ── FromRow ───────────────────────────────────────────────────────────────────
 
@@ -89,7 +89,10 @@ fn named_fields(input: &DeriveInput, derive_name: &str) -> Vec<(Ident, syn::Type
     let fields = match &input.data {
         Data::Struct(s) => match &s.fields {
             Fields::Named(f) => &f.named,
-            _ => panic!("{} can only be derived on structs with named fields", derive_name),
+            _ => panic!(
+                "{} can only be derived on structs with named fields",
+                derive_name
+            ),
         },
         _ => panic!("{} can only be derived on structs", derive_name),
     };
