@@ -790,3 +790,84 @@ fn columns_never_shift() {
     assert_eq!(rows[0].name, "Alice");
     assert_eq!(rows[0].age, 30);
 }
+
+// ── #[ssv(range = "...")] derive attribute ────────────────────────────────────
+
+#[test]
+fn ssv_range_attr_in_header() {
+    // The #[ssv(range)] attribute should propagate to the serialized header so
+    // that range validation is applied when the output is re-parsed.
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct Score {
+        name: String,
+        #[ssv(range = "0..100")]
+        score: i32,
+    }
+
+    let header = Score::ssv_header();
+    let (_, ft) = header.iter().find(|(n, _)| *n == "score").unwrap();
+    assert!(
+        matches!(ft, ssv::FieldType::Ranged(_, Some(min), Some(max)) if min == "0" && max == "100"),
+        "expected Ranged(Int32, Some(\"0\"), Some(\"100\")), got {ft:?}"
+    );
+}
+
+#[test]
+fn ssv_range_attr_round_trip_valid() {
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct Score {
+        name: String,
+        #[ssv(range = "0..100")]
+        score: i32,
+    }
+
+    let rows = vec![
+        Score { name: "Alice".into(), score: 95 },
+        Score { name: "Bob".into(),   score: 0  },
+    ];
+    let serialized = to_string(&(rows.clone(), Config::default())).unwrap();
+    assert!(serialized.contains("(0..100)"), "serialized header missing range: {serialized}");
+    let (parsed, _): (Vec<Score>, _) = from_str(&serialized).unwrap();
+    assert_eq!(parsed, rows);
+}
+
+#[test]
+fn ssv_range_attr_round_trip_rejects_out_of_range() {
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct Score {
+        name: String,
+        #[ssv(range = "0..100")]
+        score: i32,
+    }
+
+    let src = "name:string | score:int(0..100)\nAlice | 200";
+    let result: Result<(Vec<Score>, _), _> = from_str(src);
+    assert!(result.is_err(), "expected error for out-of-range value");
+}
+
+#[test]
+fn ssv_range_attr_open_ended() {
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct MinOnly {
+        #[ssv(range = "18..")]
+        age: i32,
+    }
+
+    let (_, ft) = MinOnly::ssv_header().into_iter().next().unwrap();
+    assert!(
+        matches!(ft, ssv::FieldType::Ranged(_, Some(_), None)),
+        "expected Ranged with min only, got {ft:?}"
+    );
+
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct MaxOnly {
+        #[ssv(range = "..255")]
+        level: i32,
+    }
+
+    let (_, ft) = MaxOnly::ssv_header().into_iter().next().unwrap();
+    assert!(
+        matches!(ft, ssv::FieldType::Ranged(_, None, Some(_))),
+        "expected Ranged with max only, got {ft:?}"
+    );
+}

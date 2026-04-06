@@ -90,5 +90,6 @@ API / MISC
     confirm derive macros cover all arities
     (SsvType impls for arities 2-8 confirmed in traits.rs; integration tests
     added for arities 3-8 in kitchen_sink.rs)
-[ ] Ranged type has no SsvType impl — structs cannot declare a field as
+[x] Ranged type has no SsvType impl — structs cannot declare a field as
     ranged via derive macros; range constraints only come from the SSV header
+    (implemented #[ssv(range = "min..max")] attribute on derive macro fields)
