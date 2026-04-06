@@ -9,6 +9,9 @@ pub struct Config {
     pub disable_octal_numbers: bool,
     pub disable_hex_numbers: bool,
     pub disable_exponential_numbers: bool,
+    /// When true, regex type aliases are not checked for features unsupported
+    /// by parsers other than Rust.  Set via `#! DISABLE_REGEX_CHECK`.
+    pub disable_regex_check: bool,
     pub decimal_separator: char,
     pub numeric_separator: Option<char>,
     pub parenthetical_negatives: bool,
@@ -50,6 +53,7 @@ impl Default for Config {
             disable_octal_numbers: false,
             disable_hex_numbers: false,
             disable_exponential_numbers: false,
+            disable_regex_check: false,
             decimal_separator: '.',
             numeric_separator: None,
             parenthetical_negatives: false,

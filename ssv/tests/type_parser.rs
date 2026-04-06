@@ -756,3 +756,87 @@ fn regex_type_unicode() {
     assert_eq!(rows[0].word, "hello");
     assert_eq!(rows[1].word, "world");
 }
+
+// ── Regex compat check ────────────────────────────────────────────────────────
+
+#[test]
+fn regex_compat_rejects_string_start_anchor() {
+    err(r"/\Afoo/");
+}
+
+#[test]
+fn regex_compat_rejects_string_end_anchor_z() {
+    err(r"/foo\z/");
+}
+
+#[test]
+fn regex_compat_rejects_string_end_anchor_Z() {
+    err(r"/foo\Z/");
+}
+
+#[test]
+fn regex_compat_rejects_rust_named_group() {
+    err("/(?P<name>foo)/");
+}
+
+#[test]
+fn regex_compat_rejects_rust_named_backref() {
+    err("/(?P=name)/");
+}
+
+#[test]
+fn regex_compat_rejects_inline_comment() {
+    err("/(?#a comment)foo/");
+}
+
+#[test]
+fn regex_compat_rejects_standalone_inline_flag() {
+    err("/(?i)foo/");
+}
+
+#[test]
+fn regex_compat_rejects_verbose_flag_in_group() {
+    err("/(?x:foo bar)/");
+}
+
+#[test]
+fn regex_compat_rejects_posix_class() {
+    err("/[[:alpha:]]+/");
+}
+
+#[test]
+fn regex_compat_rejects_symmetric_difference() {
+    err("/[a~~b]/");
+}
+
+#[test]
+fn regex_compat_allows_inline_flag_group_i_m_s() {
+    // (?i:...) / (?m:...) / (?s:...) are fine (supported in modern parsers)
+    assert!(parse_type("/(?i:foo)/").is_ok());
+    assert!(parse_type("/(?m:^foo)/").is_ok());
+    assert!(parse_type("/(?s:.+)/").is_ok());
+}
+
+#[test]
+fn disable_regex_check_allows_rust_only_patterns() {
+    use ssv::from_str;
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct ValRow { val: String }
+    // \A is blocked by default
+    let src_bad = "#! TYPE t = /\\Afoo/\nval:t\nfoo\n";
+    assert!(from_str::<ValRow>(src_bad).is_err());
+    // DISABLE_REGEX_CHECK bypasses the check
+    let src_ok = "#! DISABLE_REGEX_CHECK\n#! TYPE t = /\\Afoo/\nval:t\nfoo\n";
+    assert!(from_str::<ValRow>(src_ok).is_ok());
+}
+
+#[test]
+fn disable_regex_check_round_trips() {
+    use ssv::{from_str, to_string, Tables};
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct ValRow { val: String }
+    let src = "#! DISABLE_REGEX_CHECK\n#! TYPE t = /\\Afoo/\nval:t\nfoo\n";
+    let tables: Tables<ValRow> = from_str(src).unwrap();
+    let out = to_string(&tables).unwrap();
+    assert!(out.contains("#! DISABLE_REGEX_CHECK"), "got: {}", out);
+}

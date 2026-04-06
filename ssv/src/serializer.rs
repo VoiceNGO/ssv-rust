@@ -136,6 +136,13 @@ fn emit_directives(config: &Config, baseline: &Config, is_first: bool) -> String
             out.push_str("#! DISABLE_EXPONENTIAL_NUMBERS 0\n");
         }
     }
+    if config.disable_regex_check != baseline.disable_regex_check {
+        if config.disable_regex_check {
+            out.push_str("#! DISABLE_REGEX_CHECK\n");
+        } else {
+            out.push_str("#! DISABLE_REGEX_CHECK 0\n");
+        }
+    }
     if config.parenthetical_negatives && !baseline.parenthetical_negatives {
         out.push_str("#! PARENTHETICAL_NEGATIVES\n");
     }

@@ -27,7 +27,7 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<Tables<T>, Error> {
     for raw in raw_tables {
         let mut config = raw.config;
         let (header_layout, raw_cols) =
-            parse_header(raw.header, config.delimiters[0], &config.type_aliases)?;
+            parse_header(raw.header, config.delimiters[0], &config.type_aliases, config.disable_regex_check)?;
         config.header = raw_cols;
         let n_header_cols = header_layout.len();
         let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
@@ -312,6 +312,9 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
     } else if directive.starts_with("DISABLE_EXPONENTIAL_NUMBERS") {
         config.disable_exponential_numbers =
             !is_disabled_off(&directive["DISABLE_EXPONENTIAL_NUMBERS".len()..]);
+    } else if directive.starts_with("DISABLE_REGEX_CHECK") {
+        config.disable_regex_check =
+            !is_disabled_off(&directive["DISABLE_REGEX_CHECK".len()..]);
     } else if directive.starts_with("DECIMAL_SEPARATOR") {
         let rest = directive["DECIMAL_SEPARATOR".len()..].trim();
         config.decimal_separator = parse_single_char(rest, "DECIMAL_SEPARATOR")?;
@@ -370,7 +373,7 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
                 alias_name
             )));
         }
-        let ty = parse_type_with_aliases(type_expr, &config.type_aliases)?;
+        let ty = parse_type_with_aliases(type_expr, &config.type_aliases, config.disable_regex_check)?;
         config.type_aliases.push((alias_name, ty));
     }
     // Unknown directives silently ignored per spec.
@@ -416,6 +419,6 @@ pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
         .next()
         .ok_or_else(|| Error::InvalidHeader("document has no header line".into()))?;
     let (layout, _) =
-        parse_header(first.header, first.config.delimiters[0], &first.config.type_aliases)?;
+        parse_header(first.header, first.config.delimiters[0], &first.config.type_aliases, first.config.disable_regex_check)?;
     Ok(layout.into_iter().flatten().collect())
 }

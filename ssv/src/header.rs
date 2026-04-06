@@ -28,6 +28,7 @@ pub fn parse_header(
     line: &str,
     primary_delimiter: char,
     aliases: &[(String, FieldType)],
+    disable_regex_check: bool,
 ) -> Result<(Vec<Option<FieldDef>>, Vec<(String, String)>), Error> {
     if line.trim().is_empty() {
         return Err(Error::InvalidHeader("header line is empty".into()));
@@ -61,7 +62,7 @@ pub fn parse_header(
         // Split annotation into type part and optional default (`=value`).
         // The `=` must be outside brackets/parens to avoid matching enum or range syntax.
         let (type_part, default_raw) = split_type_default(annotation);
-        let ty = parse_type_with_aliases(type_part.trim(), aliases)?;
+        let ty = parse_type_with_aliases(type_part.trim(), aliases, disable_regex_check)?;
         let default = default_raw.map(|s| s.trim().to_string());
 
         raw_cols.push((name.clone(), annotation.to_string()));

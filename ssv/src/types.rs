@@ -329,17 +329,19 @@ fn validate_range_bounds(
 
 /// Parse a type expression from the header (no aliases).
 pub fn parse_type(src: &str) -> Result<FieldType, Error> {
-    parse_type_with_aliases(src, &[])
+    parse_type_with_aliases(src, &[], false)
 }
 
 /// Parse a type expression, resolving named type aliases.
 /// `aliases` is the list of `(name, FieldType)` pairs accumulated so far.
+/// `disable_regex_check` suppresses the cross-parser regex compatibility check.
 pub fn parse_type_with_aliases(
     src: &str,
     aliases: &[(String, FieldType)],
+    disable_regex_check: bool,
 ) -> Result<FieldType, Error> {
     let s = src.trim();
-    parse_type_inner(s, aliases)
+    parse_type_inner(s, aliases, disable_regex_check)
 }
 
 /// Extract an optional field-alias prefix from a tuple element.
@@ -391,7 +393,7 @@ fn validate_brackets(s: &str) -> Result<(), Error> {
     Ok(())
 }
 
-fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldType, Error> {
+fn parse_type_inner(s: &str, aliases: &[(String, FieldType)], disable_regex_check: bool) -> Result<FieldType, Error> {
     validate_brackets(s)?;
 
     // List MUST be checked before Tuple: `[string, int][]` ends with `[]`
@@ -403,7 +405,7 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
                 "list element type is missing (e.g. use 'int[]' not '[]')".into(),
             ));
         }
-        let elem = parse_type_inner(inner, aliases)?;
+        let elem = parse_type_inner(inner, aliases, disable_regex_check)?;
         return Ok(FieldType::List(Box::new(elem)));
     }
 
@@ -421,7 +423,7 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
         for p in &parts {
             let (name, rest) = extract_field_alias(p.trim());
             names.push(name);
-            types.push(parse_type_inner(rest.trim(), aliases)?);
+            types.push(parse_type_inner(rest.trim(), aliases, disable_regex_check)?);
         }
         if names.iter().any(|n| n.is_some()) {
             let named = names
@@ -514,7 +516,7 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
                         Some(hi.to_string())
                     };
                     // Validate that bounds parse as numbers (fail early at header parse time)
-                    let base_ty = parse_type_inner(base_str, aliases)?;
+                    let base_ty = parse_type_inner(base_str, aliases, disable_regex_check)?;
                     validate_range_bounds(&base_ty, min_str.as_deref(), max_str.as_deref(), s)?;
                     return Ok(FieldType::Ranged(Box::new(base_ty), min_str, max_str));
                 } else {
@@ -529,7 +531,7 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
 
     // Nullable: `type?` — the `?` is the very last character after the full type expr.
     if s.ends_with('?') {
-        let inner = parse_type_inner(&s[..s.len() - 1], aliases)?;
+        let inner = parse_type_inner(&s[..s.len() - 1], aliases, disable_regex_check)?;
         return Ok(FieldType::Nullable(Box::new(inner)));
     }
 
@@ -539,6 +541,14 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
         Regex::new(pattern).map_err(|e| {
             Error::InvalidHeader(format!("invalid regex {:?}: {}", s, e))
         })?;
+        if !disable_regex_check {
+            if let Some(reason) = regex_compat_error(pattern) {
+                return Err(Error::InvalidHeader(format!(
+                    "regex {:?} uses a feature not supported by all parsers: {}",
+                    s, reason
+                )));
+            }
+        }
         return Ok(FieldType::Regex(pattern.to_string()));
     }
 
@@ -1257,6 +1267,115 @@ fn zero_value(ty: &FieldType) -> Value {
         FieldType::Nullable(inner) => zero_value(inner),
         FieldType::Regex(_) => Value::String(String::new()),
     }
+}
+
+/// Returns `Some(description)` if `pattern` uses a Rust-regex feature that is
+/// not supported by all parsers (e.g. JavaScript's `/pattern/v`).
+///
+/// The check is best-effort: patterns that pass are very likely portable;
+/// patterns that fail definitely are not.
+fn regex_compat_error(pattern: &str) -> Option<String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    let len = chars.len();
+    let mut i = 0;
+
+    while i < len {
+        match chars[i] {
+            // Escape sequences -----------------------------------------------
+            '\\' if i + 1 < len => {
+                match chars[i + 1] {
+                    'A' => return Some(r"\A start-of-string anchor (use ^ instead)".into()),
+                    'z' => return Some(r"\z end-of-string anchor (use $ instead)".into()),
+                    'Z' => return Some(r"\Z end-of-string anchor".into()),
+                    _ => {}
+                }
+                i += 2;
+                continue;
+            }
+            // Group constructs starting with (? ------------------------------
+            '(' if i + 1 < len && chars[i + 1] == '?' => {
+                if i + 2 < len {
+                    match chars[i + 2] {
+                        // (?P<name>...) — Rust named group; JS uses (?<name>...)
+                        'P' if i + 3 < len && chars[i + 3] == '<' => {
+                            return Some("(?P<name>...) Rust-style named group (use (?<name>...) instead)".into());
+                        }
+                        // (?P=name) — Rust named backreference
+                        'P' if i + 3 < len && chars[i + 3] == '=' => {
+                            return Some("(?P=name) Rust-style named backreference".into());
+                        }
+                        // (?#...) — inline comment
+                        '#' => return Some("(?#...) inline comment".into()),
+                        // (?flags) or (?flags:...) — inline flag modifiers
+                        c if is_regex_flag(c) || c == '-' => {
+                            // Collect the flag string up to ')' or ':'
+                            let j = i + 2;
+                            let mut k = j;
+                            while k < len && (is_regex_flag(chars[k]) || chars[k] == '-') {
+                                k += 1;
+                            }
+                            let flags: String = chars[j..k].iter().collect();
+                            if k < len {
+                                if chars[k] == ')' {
+                                    // Standalone (?flags) — not supported outside Rust
+                                    return Some(format!(
+                                        "(?{}) standalone inline flag modifier",
+                                        flags
+                                    ));
+                                }
+                                // (?flags:...) — x/U/u flags are Rust-only
+                                if chars[k] == ':' && flags.chars().any(|c| matches!(c, 'x' | 'U' | 'u')) {
+                                    return Some(format!(
+                                        "(?{}:...) inline flag not supported by all parsers",
+                                        flags
+                                    ));
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                i += 1;
+                continue;
+            }
+            // Character classes — scan for POSIX classes and ~~ operator -----
+            '[' => {
+                i += 1;
+                // Skip negation and a literal ] at the start of the class
+                if i < len && chars[i] == '^' { i += 1; }
+                if i < len && chars[i] == ']' { i += 1; }
+
+                // depth > 0 means we're inside a nested [...] (JS v-flag style)
+                let mut depth: usize = 1;
+                while i < len && depth > 0 {
+                    match chars[i] {
+                        '\\' if i + 1 < len => { i += 2; continue; }
+                        '[' => {
+                            // Check for POSIX class [: immediately after [
+                            if i + 1 < len && chars[i + 1] == ':' {
+                                return Some("[[:posix:]] POSIX character class".into());
+                            }
+                            depth += 1;
+                        }
+                        ']' => { depth -= 1; }
+                        '~' if i + 1 < len && chars[i + 1] == '~' => {
+                            return Some("[A~~B] symmetric difference set operator (Rust-only)".into());
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_regex_flag(c: char) -> bool {
+    matches!(c, 'i' | 'm' | 's' | 'x' | 'u' | 'U' | 'R')
 }
 
 fn strip_trailing_empty_strs<'a>(parts: &'a [&'a str]) -> &'a [&'a str] {
