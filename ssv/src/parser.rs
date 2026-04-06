@@ -27,11 +27,11 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     let mut rows: Vec<T> = Vec::new();
 
     for (line_idx, line) in data_lines {
-        if is_markdown_separator(line, primary) {
+        if !config.disable_markdown_support && is_markdown_separator(line, primary) {
             continue;
         }
 
-        let raw_cols: Vec<&str> = split_on(line, config.delimiters[0]);
+        let raw_cols: Vec<&str> = split_on(line, config.delimiters[0], &config);
         let n_data_cols = raw_cols.len();
         let max_cols = n_header_cols.max(n_data_cols);
 
@@ -39,7 +39,7 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
 
         for i in 0..max_cols {
             let header_col = header_layout.get(i).and_then(|o| o.as_ref());
-            let data_val = raw_cols.get(i).map(|s| s.trim()).unwrap_or("");
+            let data_val = raw_cols.get(i).map(|s: &&str| s.trim()).unwrap_or("");
 
             match header_col {
                 None => {
@@ -92,7 +92,7 @@ fn split_header_and_data<'a>(
             if header.is_none() && trimmed.starts_with("#!") {
                 let directive = strip_comment_prefix(trimmed);
                 if directive.starts_with("DELIMITERS") {
-                    let delims = parse_delimiter_directive(directive)?;
+                    let delims = parse_delimiter_directive(directive, config.escape_char)?;
                     if delimiters_set {
                         return Err(Error::InvalidHeader(
                             "multiple DELIMITERS lines are not allowed".into(),
@@ -127,7 +127,7 @@ fn strip_comment_prefix(line: &str) -> &str {
 }
 
 /// Parse the `DELIMITERS c1 c2 ...` directive (called after stripping the `#[!]` prefix).
-fn parse_delimiter_directive(directive: &str) -> Result<Vec<char>, Error> {
+fn parse_delimiter_directive(directive: &str, escape_char: char) -> Result<Vec<char>, Error> {
     let after = directive["DELIMITERS".len()..].trim_start();
     if after.is_empty() {
         return Err(Error::InvalidHeader(
@@ -150,7 +150,7 @@ fn parse_delimiter_directive(directive: &str) -> Result<Vec<char>, Error> {
         })
         .collect::<Result<Vec<_>, _>>()?;
 
-    delimiters::validate(&chars)?;
+    delimiters::validate(&chars, escape_char)?;
     Ok(chars)
 }
 
@@ -188,6 +188,24 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
             )));
         }
         config.null_char = Some(nc);
+    } else if directive.starts_with("ESCAPE_CHARACTER") {
+        let rest = directive["ESCAPE_CHARACTER".len()..].trim();
+        let ec = parse_single_char(rest, "ESCAPE_CHARACTER")?;
+        if ec.is_ascii_alphanumeric() || ec.is_ascii_whitespace() || ec == '#' {
+            return Err(Error::InvalidHeader(format!(
+                "ESCAPE_CHARACTER {:?} is not allowed (must be a non-alphanumeric, non-whitespace, non-# character)",
+                ec
+            )));
+        }
+        if config.delimiters.contains(&ec) {
+            return Err(Error::InvalidHeader(format!(
+                "ESCAPE_CHARACTER {:?} conflicts with an existing delimiter",
+                ec
+            )));
+        }
+        config.escape_char = ec;
+    } else if directive == "DISABLE-MARKDOWN-SUPPORT" {
+        config.disable_markdown_support = true;
     }
     // Unknown directives silently ignored per spec
     Ok(())

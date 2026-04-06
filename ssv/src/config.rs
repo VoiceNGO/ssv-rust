@@ -14,6 +14,12 @@ pub struct Config {
     /// The character that, when it is the sole content of a field, represents null.
     /// Set via `#! NULL X`.  `None` means null is not enabled for this document.
     pub null_char: Option<char>,
+    /// The escape character used in data values.  Default `\`.
+    /// Changed via `#! ESCAPE_CHARACTER X`.
+    pub escape_char: char,
+    /// When true, lines consisting only of the primary delimiter, whitespace,
+    /// and `-` are NOT silently skipped.  Set via `#! DISABLE-MARKDOWN-SUPPORT`.
+    pub disable_markdown_support: bool,
 
     // ── Round-trip preservation ───────────────────────────────────────────────
     /// Named header columns in document order.
@@ -38,6 +44,8 @@ impl Default for Config {
             numeric_separator: None,
             parenthetical_negatives: false,
             null_char: None,
+            escape_char: '\\',
+            disable_markdown_support: false,
             header: Vec::new(),
         }
     }

@@ -545,11 +545,11 @@ pub fn coerce(
     // empty fields are also checked against the allowed variants.
     if let FieldType::StringEnum(variants) = ty {
         let remaining = &delimiters[depth.min(delimiters.len())..];
-        check_no_remaining_delimiters(raw, field_name, remaining)?;
+        check_no_remaining_delimiters(raw, field_name, remaining, config)?;
         let s = if raw.trim().is_empty() {
             std::string::String::new()
         } else {
-            unescape(raw, delimiters)?
+            unescape(raw, config)?
         };
         if !variants.iter().any(|v| v == &s) {
             return Err(Error::ConversionError {
@@ -590,12 +590,12 @@ pub fn coerce(
 
     match ty {
         FieldType::String => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            Ok(Value::String(unescape(raw, delimiters)?))
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            Ok(Value::String(unescape(raw, config)?))
         }
         FieldType::StringBounded(min, max) => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let len = s.chars().count();
             let expected = match (min, max) {
                 (Some(n), Some(m)) if n == m => format!("string of exactly {} characters", n),
@@ -614,8 +614,8 @@ pub fn coerce(
             Ok(Value::String(s))
         }
         FieldType::Int8 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int8")?;
             i8::try_from(n).map(Value::Int8).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -624,8 +624,8 @@ pub fn coerce(
             })
         }
         FieldType::Int16 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int16")?;
             i16::try_from(n).map(Value::Int16).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -634,8 +634,8 @@ pub fn coerce(
             })
         }
         FieldType::Int32 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int")?;
             i32::try_from(n).map(Value::Int32).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -644,8 +644,8 @@ pub fn coerce(
             })
         }
         FieldType::Int64 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int64")?;
             i64::try_from(n).map(Value::Int64).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -654,14 +654,14 @@ pub fn coerce(
             })
         }
         FieldType::Int128 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_signed_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "int128")?;
             Ok(Value::Int128(n))
         }
         FieldType::UInt => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint")?;
             usize::try_from(n).map(Value::UInt).map_err(|_| Error::ConversionError {
                     field: field_name.to_string(),
@@ -670,8 +670,8 @@ pub fn coerce(
                 })
         }
         FieldType::UInt8 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint8")?;
             u8::try_from(n).map(Value::UInt8).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -680,8 +680,8 @@ pub fn coerce(
             })
         }
         FieldType::UInt16 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint16")?;
             u16::try_from(n).map(Value::UInt16).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -690,8 +690,8 @@ pub fn coerce(
             })
         }
         FieldType::UInt64 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint64")?;
             u64::try_from(n).map(Value::UInt64).map_err(|_| Error::ConversionError {
                 field: field_name.to_string(),
@@ -700,26 +700,26 @@ pub fn coerce(
             })
         }
         FieldType::UInt128 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint128")?;
             Ok(Value::UInt128(n))
         }
         FieldType::Float32 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let f = parse_float_val(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "float")?;
             Ok(Value::Float32(f as f32))
         }
         FieldType::Float64 => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             let f = parse_float_val(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "float64")?;
             Ok(Value::Float64(f))
         }
         FieldType::Bool => {
-            check_no_remaining_delimiters(raw, field_name, remaining)?;
-            let s = unescape(raw, delimiters)?;
+            check_no_remaining_delimiters(raw, field_name, remaining, config)?;
+            let s = unescape(raw, config)?;
             match s.as_str() {
                 "true" | "1" => Ok(Value::Bool(true)),
                 "false" | "0" => Ok(Value::Bool(false)),
@@ -737,7 +737,7 @@ pub fn coerce(
                     available: delimiters.len(),
                 });
             }
-            let parts = split_on(raw.trim(), delimiters[depth]);
+            let parts = split_on(raw.trim(), delimiters[depth], config);
             parts
                 .iter()
                 .map(|p| coerce(p, field_name, elem_ty, config, depth + 1))
@@ -751,7 +751,7 @@ pub fn coerce(
                     available: delimiters.len(),
                 });
             }
-            let parts = split_on(raw.trim(), delimiters[depth]);
+            let parts = split_on(raw.trim(), delimiters[depth], config);
             let parts = strip_trailing_empty_strs(&parts);
             if parts.len() > elem_types.len() {
                 return Err(Error::ConversionError {

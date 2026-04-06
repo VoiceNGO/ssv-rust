@@ -11,13 +11,20 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
     let delimiters = &config.delimiters;
     let col_sep = format!(" {} ", delimiters[0]);
 
+    // #! ESCAPE_CHARACTER line (only when non-default)
+    let mut out = if config.escape_char != '\\' {
+        format!("#! ESCAPE_CHARACTER {}\n", config.escape_char)
+    } else {
+        String::new()
+    };
+
     // #! DELIMITERS line
     let delim_line: String = delimiters
         .iter()
         .map(|c| c.to_string())
         .collect::<Vec<_>>()
         .join(" ");
-    let mut out = format!("#! DELIMITERS {}\n", delim_line);
+    out.push_str(&format!("#! DELIMITERS {}\n", delim_line));
 
     // Header line — prefer the preserved raw annotations from Config so that
     // defaults, nullable markers, and any other annotations round-trip exactly.
@@ -43,7 +50,7 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
         let values = row.to_row();
         let field_strs: Vec<String> = values
             .iter()
-            .map(|v| value_to_str(v, delimiters, 1))
+            .map(|v| value_to_str(v, config, 1))
             .collect();
         out.push_str(&field_strs.join(&col_sep));
         out.push('\n');
@@ -91,11 +98,12 @@ fn type_to_str(ty: &FieldType) -> String {
     }
 }
 
-/// Serialize a value. `depth` mirrors the coerce depth: `delimiters[depth]`
+/// Serialize a value. `depth` mirrors the coerce depth: `config.delimiters[depth]`
 /// is the separator to use for List/Tuple elements at this level.
-fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
+fn value_to_str(v: &Value, config: &Config, depth: usize) -> String {
+    let delimiters = &config.delimiters;
     match v {
-        Value::String(s) => escape_value(s, delimiters),
+        Value::String(s) => escape_value(s, config),
         Value::Int8(n) => n.to_string(),
         Value::Int16(n) => n.to_string(),
         Value::Int32(n) => n.to_string(),
@@ -119,7 +127,7 @@ fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
             let sep = delimiters[depth].to_string();
             items
                 .iter()
-                .map(|item| value_to_str(item, delimiters, depth + 1))
+                .map(|item| value_to_str(item, config, depth + 1))
                 .collect::<Vec<_>>()
                 .join(&sep)
         }
@@ -127,7 +135,7 @@ fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
             let sep = delimiters[depth].to_string();
             items
                 .iter()
-                .map(|item| value_to_str(item, delimiters, depth + 1))
+                .map(|item| value_to_str(item, config, depth + 1))
                 .collect::<Vec<_>>()
                 .join(&sep)
         }

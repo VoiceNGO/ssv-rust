@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 pub const DEFAULT_DELIMITERS: &[char] = &['|', ';'];
 
-pub fn validate(delimiters: &[char]) -> Result<(), Error> {
+pub fn validate(delimiters: &[char], escape_char: char) -> Result<(), Error> {
     if delimiters.is_empty() {
         return Err(Error::EmptyDelimiterList);
     }
@@ -15,7 +15,7 @@ pub fn validate(delimiters: &[char]) -> Result<(), Error> {
                 c
             )));
         }
-        if c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || c == '\\' || c == '#' {
+        if c.is_ascii_alphanumeric() || c.is_ascii_whitespace() || c == escape_char || c == '#' {
             return Err(Error::IllegalDelimiter(c));
         }
     }

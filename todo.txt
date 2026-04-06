@@ -50,9 +50,9 @@ NUMERIC FORMATS
 
 FIELD FEATURES
 --------------
-[.] Default values: fieldname:type=value (e.g. karma:int=20)
-[.] Nullable fields: type? suffix
-[.] NULL parser comment: #! NULL _ (set null character)
+[x] Default values: fieldname:type=value (e.g. karma:int=20)
+[x] Nullable fields: type? suffix
+[x] NULL parser comment: #! NULL _ (set null character)
 [ ] Field aliases in nested types: [father:[string,string], mother:[string,string]]
 
 PARSER COMMENTS (#! syntax)
@@ -62,8 +62,8 @@ PARSER COMMENTS (#! syntax)
 [ ] #! TYPE alias = /regex/    — custom regex types
 [ ] #! TABLE name              — named tables / multiple tables in one file -- Ask for clarification before implementing this task
 [ ] ISOLATED_TABLES            — reset all settings between tables
-[ ] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
-[ ] DISABLE-MARKDOWN-SUPPORT
+[x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
+[x] DISABLE-MARKDOWN-SUPPORT
 
 MARKDOWN TABLE SUPPORT
 ----------------------
