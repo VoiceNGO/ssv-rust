@@ -2,6 +2,7 @@ use crate::delimiters::DEFAULT_DELIMITERS;
 
 #[derive(Debug, Clone)]
 pub struct Config {
+    // ── Parsed / typed settings ───────────────────────────────────────────────
     pub delimiters: Vec<char>,
     pub disable_binary_numbers: bool,
     pub disable_octal_numbers: bool,
@@ -10,6 +11,19 @@ pub struct Config {
     pub decimal_separator: char,
     pub numeric_separator: Option<char>,
     pub parenthetical_negatives: bool,
+    /// The character that, when it is the sole content of a field, represents null.
+    /// Set via `#! NULL X`.  `None` means null is not enabled for this document.
+    pub null_char: Option<char>,
+
+    // ── Round-trip preservation ───────────────────────────────────────────────
+    /// Named header columns in document order.
+    /// Each entry is `(field_name, raw_type_annotation)` where the annotation
+    /// is everything after the `:` in the header column, trimmed — e.g.
+    /// `("wins", "int=0")` or `("name", "string?")`.
+    /// When non-empty, `serialize_rows` reconstructs the header from this map
+    /// so that type annotations (defaults, nullable markers, etc.) are preserved
+    /// exactly rather than re-generated from the Rust type.
+    pub header: Vec<(String, String)>,
 }
 
 impl Default for Config {
@@ -23,6 +37,19 @@ impl Default for Config {
             decimal_separator: '.',
             numeric_separator: None,
             parenthetical_negatives: false,
+            null_char: None,
+            header: Vec::new(),
         }
+    }
+}
+
+impl Config {
+    /// Look up the raw type annotation for a named header column.
+    /// Returns `None` if no column with that name was parsed from the source.
+    pub fn get_field_annotation(&self, name: &str) -> Option<&str> {
+        self.header
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
     }
 }

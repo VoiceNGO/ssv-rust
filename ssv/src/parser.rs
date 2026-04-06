@@ -16,9 +16,10 @@ use crate::{
 /// `#! DISABLE_HEX_NUMBERS`) are also parsed before the header. Bare `#` lines
 /// are always treated as pure comments and never processed as directives.
 pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
-    let (config, header, data_lines) = split_header_and_data(src)?;
+    let (mut config, header, data_lines) = split_header_and_data(src)?;
 
-    let header_layout = parse_header(header, config.delimiters[0])?;
+    let (header_layout, raw_cols) = parse_header(header, config.delimiters[0])?;
+    config.header = raw_cols;
     let n_header_cols = header_layout.len();
     let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
 
@@ -51,7 +52,14 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
                     }
                 }
                 Some(def) => {
-                    let value = coerce(data_val, &def.name, &def.ty, &config, 1)
+                    // If the cell is empty and a default is declared, coerce
+                    // the default string instead of producing the zero value.
+                    let effective_raw = if data_val.is_empty() {
+                        def.default.as_deref().unwrap_or(data_val)
+                    } else {
+                        data_val
+                    };
+                    let value = coerce(effective_raw, &def.name, &def.ty, &config, 1)
                         .map_err(|e| e.with_field(&def.name))?;
                     pairs.push((def.name.as_str(), value));
                 }
@@ -169,6 +177,17 @@ fn apply_parser_directive(directive: &str, config: &mut Config) -> Result<(), Er
         config.numeric_separator = Some(parse_single_char(rest, "NUMERIC_SEPARATOR")?);
     } else if directive == "PARENTHETICAL_NEGATIVES" {
         config.parenthetical_negatives = true;
+    } else if directive.starts_with("NULL") {
+        let rest = directive["NULL".len()..].trim();
+        let nc = parse_single_char(rest, "NULL")?;
+        // Null char must not be an existing delimiter.
+        if config.delimiters.contains(&nc) {
+            return Err(Error::InvalidHeader(format!(
+                "NULL character {:?} conflicts with an existing delimiter",
+                nc
+            )));
+        }
+        config.null_char = Some(nc);
     }
     // Unknown directives silently ignored per spec
     Ok(())
@@ -201,6 +220,6 @@ fn is_markdown_separator(line: &str, primary_delimiter: char) -> bool {
 
 pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
     let (config, header_line, _) = split_header_and_data(src)?;
-    let layout = parse_header(header_line, config.delimiters[0])?;
+    let (layout, _) = parse_header(header_line, config.delimiters[0])?;
     Ok(layout.into_iter().flatten().collect())
 }

@@ -19,13 +19,22 @@ pub fn serialize_rows<T: ToRow>(rows: &[T], config: &Config) -> String {
         .join(" ");
     let mut out = format!("#! DELIMITERS {}\n", delim_line);
 
-    // Header line
-    let header_defs = T::ssv_header();
-    let header_line: String = header_defs
-        .iter()
-        .map(|(name, ty)| format!("{}:{}", name, type_to_str(ty)))
-        .collect::<Vec<_>>()
-        .join(&col_sep);
+    // Header line — prefer the preserved raw annotations from Config so that
+    // defaults, nullable markers, and any other annotations round-trip exactly.
+    let header_line: String = if !config.header.is_empty() {
+        config
+            .header
+            .iter()
+            .map(|(name, annotation)| format!("{}:{}", name, annotation))
+            .collect::<Vec<_>>()
+            .join(&col_sep)
+    } else {
+        T::ssv_header()
+            .iter()
+            .map(|(name, ty)| format!("{}:{}", name, type_to_str(ty)))
+            .collect::<Vec<_>>()
+            .join(&col_sep)
+    };
     out.push_str(&header_line);
     out.push('\n');
 
@@ -78,6 +87,7 @@ fn type_to_str(ty: &FieldType) -> String {
             let hi = max_str.as_deref().unwrap_or("");
             format!("{}({}..{})", base, lo, hi)
         }
+        FieldType::Nullable(inner) => format!("{}?", type_to_str(inner)),
     }
 }
 
@@ -121,6 +131,10 @@ fn value_to_str(v: &Value, delimiters: &[char], depth: usize) -> String {
                 .collect::<Vec<_>>()
                 .join(&sep)
         }
+        // Null is serialized as an empty string; the null_char is a parsing
+        // concept and the field's default (stored in Config::header) ensures
+        // the header round-trips correctly.
+        Value::Null => String::new(),
     }
 }
 

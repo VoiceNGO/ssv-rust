@@ -29,6 +29,11 @@ pub enum FieldType {
     /// The inner `FieldType` must be a numeric primitive.
     /// Bounds are stored as raw strings and parsed at coerce time.
     Ranged(Box<FieldType>, Option<String>, Option<String>),
+    /// A field that may be null (written as `type?` in the header).
+    /// Null is only produced when `config.null_char` is set and the cell
+    /// contains exactly that character.  Otherwise the inner type's zero
+    /// value is used for empty cells, just as for non-nullable fields.
+    Nullable(Box<FieldType>),
 }
 
 /// A fully-parsed value produced by the parser.
@@ -50,6 +55,9 @@ pub enum Value {
     Bool(bool),
     List(Vec<Value>),
     Tuple(Vec<Value>),
+    /// A null value, produced when `config.null_char` is set and the cell
+    /// contains exactly that character.  Only valid for `FieldType::Nullable` fields.
+    Null,
 }
 
 impl Value {
@@ -461,6 +469,12 @@ fn parse_type_inner(s: &str) -> Result<FieldType, Error> {
         }
     }
 
+    // Nullable: `type?` — the `?` is the very last character after the full type expr.
+    if s.ends_with('?') {
+        let inner = parse_type_inner(&s[..s.len() - 1])?;
+        return Ok(FieldType::Nullable(Box::new(inner)));
+    }
+
     match s {
         "string" => Ok(FieldType::String),
         "int8" => Ok(FieldType::Int8),
@@ -516,6 +530,16 @@ pub fn coerce(
     depth: usize,
 ) -> Result<Value, Error> {
     let delimiters = &config.delimiters;
+
+    // Nullable: check for null_char first; if not null, delegate to inner type.
+    if let FieldType::Nullable(inner) = ty {
+        if let Some(nc) = config.null_char {
+            if raw.trim() == nc.to_string().as_str() {
+                return Ok(Value::Null);
+            }
+        }
+        return coerce(raw, field_name, inner, config, depth);
+    }
 
     // StringEnum: validate before the empty-field short-circuit so that
     // empty fields are also checked against the allowed variants.
@@ -746,9 +770,10 @@ pub fn coerce(
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Tuple)
         }
-        // Ranged and StringEnum are handled at the top of `coerce` before this match is reached.
+        // These are all handled at the top of `coerce` before this match is reached.
         FieldType::Ranged(..) => unreachable!("Ranged handled above"),
         FieldType::StringEnum(..) => unreachable!("StringEnum handled above"),
+        FieldType::Nullable(..) => unreachable!("Nullable handled above"),
     }
 }
 
@@ -1111,6 +1136,8 @@ fn zero_value(ty: &FieldType) -> Value {
         FieldType::List(_) => Value::List(vec![]),
         FieldType::Tuple(types) => Value::Tuple(types.iter().map(zero_value).collect()),
         FieldType::Ranged(base_ty, ..) => zero_value(base_ty),
+        // Nullable fields use their inner type's zero value when no null_char is present.
+        FieldType::Nullable(inner) => zero_value(inner),
     }
 }
 

@@ -335,6 +335,29 @@ impl SsvType for f64 {
     }
 }
 
+// ── Option<T> ─────────────────────────────────────────────────────────────────
+
+impl<T: SsvType> SsvType for Option<T> {
+    fn ssv_type() -> FieldType {
+        FieldType::Nullable(Box::new(T::ssv_type()))
+    }
+    fn to_value(&self) -> Value {
+        match self {
+            None => Value::Null,
+            Some(v) => v.to_value(),
+        }
+    }
+    fn from_value(v: Value) -> Result<Self, Error> {
+        match v {
+            Value::Null => Ok(None),
+            other => T::from_value(other).map(Some),
+        }
+    }
+    fn empty() -> Self {
+        None
+    }
+}
+
 // ── Vec<T> ────────────────────────────────────────────────────────────────────
 
 impl<T: SsvType> SsvType for Vec<T> {
