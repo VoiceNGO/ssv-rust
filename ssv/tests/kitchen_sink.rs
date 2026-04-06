@@ -587,3 +587,128 @@ Diana       | 22
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Diana");
 }
+
+// ── Empty column semantics ────────────────────────────────────────────────────
+//
+// Rules:
+//   1. Empty header col + empty data col  → OK, silently skipped
+//   2. Empty header col + non-empty data  → TooManyFields error (no shifting)
+//   3. Non-empty header col + empty data  → zero value
+//   4. Non-empty header col + missing data (row too short) → zero value
+//   5. Extra data cols beyond header length that are empty → OK
+//   6. Extra data cols beyond header length that are non-empty → TooManyFields
+
+// Case 1 + 3: surrounding pipes on both header and data — empty anchor cols are
+// ignored, real cols map correctly without shifting.
+#[test]
+fn empty_header_col_empty_data_col_is_ok() {
+    // Leading and trailing `|` create empty cols in both header and data.
+    // They must align and both be empty — no error, no shifting.
+    let src = "| name:string | age:int |\n| Alice | 30 |";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA { name: String, age: i32 }
+    let (rows, _): (Vec<NA>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 30);
+}
+
+// Case 2: non-empty data in a leading empty header col → error.
+// This is the README's "Not valid" example: `24 | bob` with `| name: string |`.
+#[test]
+fn data_in_leading_empty_header_col_is_error() {
+    let src = "| name:string |\n24 | Alice |";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::TooManyFields { .. }));
+}
+
+// Case 2: non-empty data in a trailing empty header col → error.
+#[test]
+fn data_in_trailing_empty_header_col_is_error() {
+    // Header has a trailing empty col; data fills it with a value.
+    let src = "| name:string |\nAlice | intruder";
+    let err = from_str::<Person>(src).unwrap_err();
+    assert!(matches!(err, Error::TooManyFields { .. }));
+}
+
+// Case 2: empty col in the interior of the header; data provides a value there → error.
+#[test]
+fn data_in_interior_empty_header_col_is_error() {
+    // Header: name | (empty) | age — the middle col has no field.
+    // Data:   Alice | oops   | 30  — "oops" sits in the empty header col.
+    let src = "name:string | | age:int\nAlice | oops | 30";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA2 { name: String, age: i32 }
+    let err = from_str::<NA2>(src).unwrap_err();
+    assert!(matches!(err, Error::TooManyFields { .. }));
+}
+
+// Case 1 interior: empty interior header col with empty data col → OK.
+#[test]
+fn empty_interior_header_col_with_empty_data_col_is_ok() {
+    let src = "name:string | | age:int\nAlice | | 30";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA3 { name: String, age: i32 }
+    let (rows, _): (Vec<NA3>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 30);
+}
+
+// Case 3: non-empty header col, empty data col → zero value (no error).
+#[test]
+fn empty_data_col_for_real_header_col_is_zero() {
+    let src = "name:string | age:int\nAlice |";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA4 { name: String, age: i32 }
+    let (rows, _): (Vec<NA4>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 0);
+}
+
+// Case 4: data row is shorter than header → missing trailing cols are zero.
+#[test]
+fn data_row_shorter_than_header_trailing_cols_are_zero() {
+    let src = "name:string | age:int | score:float\nAlice";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NAS { name: String, age: i32, score: f32 }
+    let (rows, _): (Vec<NAS>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 0);
+    assert_eq!(rows[0].score, 0.0);
+}
+
+// Case 5: extra data cols beyond header length, all empty → OK.
+#[test]
+fn extra_trailing_empty_data_cols_are_ok() {
+    // Data row has more `|`-separated cells than the header, but extras are empty.
+    let src = "name:string | age:int\nAlice | 30 | | |";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA5 { name: String, age: i32 }
+    let (rows, _): (Vec<NA5>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 30);
+}
+
+// Case 6: extra data col beyond header length is non-empty → error.
+#[test]
+fn extra_trailing_non_empty_data_col_is_error() {
+    let src = "name:string | age:int\nAlice | 30 | extra";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA6 { name: String, age: i32 }
+    let err = from_str::<NA6>(src).unwrap_err();
+    assert!(matches!(err, Error::TooManyFields { .. }));
+}
+
+// Columns never shift: even with a leading empty header col, the second real
+// header col still maps to the second data col, not the first.
+#[test]
+fn columns_never_shift() {
+    // Header col 0: empty, col 1: name, col 2: age
+    // Data  col 0: empty, col 1: Alice, col 2: 30
+    // If shifting were happening, name would incorrectly get "Alice" from col 0.
+    let src = "| name:string | age:int\n | Alice | 30";
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct NA7 { name: String, age: i32 }
+    let (rows, _): (Vec<NA7>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].name, "Alice");
+    assert_eq!(rows[0].age, 30);
+}

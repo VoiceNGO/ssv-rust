@@ -19,7 +19,15 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
     let config = Config {
         delimiters: delimiters.clone(),
     };
-    let field_defs = parse_header(header, delimiters[0])?;
+
+    // header_layout maps column index → Some(FieldDef) | None.
+    // None means the column is empty in the header (e.g. surrounding `|` in
+    // markdown-style tables). Data in a None column is a parse error.
+    let header_layout = parse_header(header, delimiters[0])?;
+    let n_header_cols = header_layout.len();
+
+    // Count of non-empty (real) header columns, for error messages.
+    let n_real_fields = header_layout.iter().filter(|o| o.is_some()).count();
 
     let primary = delimiters[0];
     let mut rows: Vec<T> = Vec::new();
@@ -28,33 +36,34 @@ pub fn parse_str<T: FromRow>(src: &str) -> Result<(Vec<T>, Config), Error> {
         if is_markdown_separator(line, primary) {
             continue;
         }
-        let raw_fields_owned: Vec<&str> = split_on(line, delimiters[0]);
-        let raw_fields_owned = strip_outer_empty(&raw_fields_owned);
-        let raw_fields = &raw_fields_owned[..];
 
-        let n_header = field_defs.len();
-        let n_fields = raw_fields.len();
+        let raw_cols: Vec<&str> = split_on(line, delimiters[0]);
+        let n_data_cols = raw_cols.len();
+        let max_cols = n_header_cols.max(n_data_cols);
 
-        if n_fields > n_header {
-            return Err(Error::TooManyFields {
-                row: line_idx,
-                expected: n_header,
-                got: n_fields,
-            });
-        }
+        let mut pairs: Vec<(&str, Value)> = Vec::with_capacity(n_real_fields);
 
-        // Build (name, Value) pairs; missing trailing fields become zero values.
-        // depth=1 because delimiters[0] was just used for column splitting.
-        let mut pairs: Vec<(&str, Value)> = Vec::with_capacity(n_header);
-        for (i, def) in field_defs.iter().enumerate() {
-            let raw = if i < n_fields {
-                raw_fields[i].trim()
-            } else {
-                ""
-            };
-            let value = coerce(raw, &def.name, &def.ty, &delimiters, 1)
-                .map_err(|e| e.with_field(&def.name))?;
-            pairs.push((def.name.as_str(), value));
+        for i in 0..max_cols {
+            let header_col = header_layout.get(i).and_then(|o| o.as_ref());
+            let data_val = raw_cols.get(i).map(|s| s.trim()).unwrap_or("");
+
+            match header_col {
+                None => {
+                    // Empty header column: the corresponding data cell must also be empty.
+                    if !data_val.is_empty() {
+                        return Err(Error::TooManyFields {
+                            row: line_idx,
+                            expected: n_real_fields,
+                            got: n_data_cols,
+                        });
+                    }
+                }
+                Some(def) => {
+                    let value = coerce(data_val, &def.name, &def.ty, &delimiters, 1)
+                        .map_err(|e| e.with_field(&def.name))?;
+                    pairs.push((def.name.as_str(), value));
+                }
+            }
         }
 
         rows.push(T::from_row(&pairs)?);
@@ -141,16 +150,6 @@ fn try_parse_delimiter_comment(line: &str) -> Result<Option<Vec<char>>, Error> {
     Ok(Some(chars))
 }
 
-/// Strip both leading and trailing empty (whitespace-only) fields.
-fn strip_outer_empty<'a>(fields: &[&'a str]) -> Vec<&'a str> {
-    let start = fields.iter().position(|s| !s.trim().is_empty());
-    let end = fields.iter().rposition(|s| !s.trim().is_empty());
-    match (start, end) {
-        (Some(s), Some(e)) => fields[s..=e].to_vec(),
-        _ => Vec::new(),
-    }
-}
-
 /// Returns true if a line consists solely of the primary delimiter, whitespace,
 /// and `-` characters AND contains at least one `-` — i.e. a markdown table
 /// separator row like `| --- | --- |`.
@@ -162,8 +161,8 @@ fn is_markdown_separator(line: &str, primary_delimiter: char) -> bool {
             .all(|c| c == primary_delimiter || c == '-' || c == ' ' || c == '\t')
 }
 
-
 pub fn check_header<T: FromRow>(src: &str) -> Result<Vec<FieldDef>, Error> {
     let (delimiters, header_line, _) = split_header_and_data(src)?;
-    parse_header(header_line, delimiters[0])
+    let layout = parse_header(header_line, delimiters[0])?;
+    Ok(layout.into_iter().flatten().collect())
 }
