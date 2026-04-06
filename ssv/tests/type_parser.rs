@@ -471,10 +471,13 @@ fn string_enum_whitespace_trimmed_in_variants() {
 
 #[test]
 fn tuple_field_alias_simple() {
-    // [name:string, age:int] should parse identically to [string, int]
+    // [name:string, age:int] → NamedTuple preserving field names
     assert_eq!(
         ok("[name:string, age:int]"),
-        FieldType::Tuple(vec![FieldType::String, FieldType::Int32])
+        FieldType::NamedTuple(vec![
+            ("name".into(), FieldType::String),
+            ("age".into(), FieldType::Int32),
+        ])
     );
 }
 
@@ -484,16 +487,22 @@ fn tuple_field_alias_nested() {
     let inner = FieldType::Tuple(vec![FieldType::String, FieldType::String]);
     assert_eq!(
         ok("[father:[string, string], mother:[string, string]]"),
-        FieldType::Tuple(vec![inner.clone(), inner])
+        FieldType::NamedTuple(vec![
+            ("father".into(), inner.clone()),
+            ("mother".into(), inner),
+        ])
     );
 }
 
 #[test]
 fn tuple_field_alias_mixed_with_unnamed() {
-    // Only some elements have aliases — should still parse fine.
+    // Mix of named and unnamed → NamedTuple with "" for unnamed elements
     assert_eq!(
         ok("[x:int, string]"),
-        FieldType::Tuple(vec![FieldType::Int32, FieldType::String])
+        FieldType::NamedTuple(vec![
+            ("x".into(), FieldType::Int32),
+            ("".into(), FieldType::String),
+        ])
     );
 }
 
@@ -502,9 +511,9 @@ fn tuple_field_alias_with_list_element() {
     // [tags:string[], count:int]
     assert_eq!(
         ok("[tags:string[], count:int]"),
-        FieldType::Tuple(vec![
-            FieldType::List(Box::new(FieldType::String)),
-            FieldType::Int32,
+        FieldType::NamedTuple(vec![
+            ("tags".into(), FieldType::List(Box::new(FieldType::String))),
+            ("count".into(), FieldType::Int32),
         ])
     );
 }
@@ -521,10 +530,10 @@ fn tuple_field_alias_end_to_end() {
             let mut parents = (String::new(), String::new());
             for (k, v) in fields {
                 if *k == "parents" {
-                    let elems = v.as_tuple()?;
+                    let elems = v.as_named_tuple()?;
                     parents = (
-                        elems[0].as_string()?.to_string(),
-                        elems[1].as_string()?.to_string(),
+                        elems[0].1.as_string()?.to_string(),
+                        elems[1].1.as_string()?.to_string(),
                     );
                 }
             }
@@ -657,8 +666,8 @@ fn type_alias_with_field_alias_in_tuple() {
             let mut p = (String::new(), String::new());
             for (k, v) in fields {
                 if *k == "p" {
-                    let e = v.as_tuple()?;
-                    p = (e[0].as_string()?.to_string(), e[1].as_string()?.to_string());
+                    let e = v.as_named_tuple()?;
+                    p = (e[0].1.as_string()?.to_string(), e[1].1.as_string()?.to_string());
                 }
             }
             Ok(Row { p })

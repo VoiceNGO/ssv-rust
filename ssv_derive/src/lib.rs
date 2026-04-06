@@ -103,6 +103,91 @@ pub fn to_row_derive(input: TokenStream) -> TokenStream {
     expanded.into()
 }
 
+// ── SsvType ───────────────────────────────────────────────────────────────────
+
+#[proc_macro_derive(SsvType, attributes(ssv))]
+pub fn ssv_type_derive(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    let name = &input.ident;
+    let fields = named_fields(&input, "SsvType");
+
+    let named_type_entries = fields.iter().map(|(ident, ty, _range)| {
+        let field_str = ident.to_string();
+        quote! { (#field_str.to_string(), <#ty as ssv::SsvType>::ssv_type()) }
+    });
+
+    let to_value_entries = fields.iter().map(|(ident, _, _)| {
+        let field_str = ident.to_string();
+        quote! { (#field_str.to_string(), ssv::SsvType::to_value(&self.#ident)) }
+    });
+
+    // from_value: try NamedTuple (by name) first, fall back to Tuple (positional)
+    let field_count = fields.len();
+    let from_named = fields.iter().map(|(ident, ty, _)| {
+        let field_str = ident.to_string();
+        quote! {
+            #ident: {
+                let v = named.iter()
+                    .find(|(k, _)| k == #field_str)
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_else(|| <#ty as ssv::SsvType>::empty().to_value());
+                <#ty as ssv::SsvType>::from_value(v)
+                    .map_err(|e| e.with_field(#field_str))?
+            }
+        }
+    });
+    let from_positional = fields.iter().enumerate().map(|(i, (ident, ty, _))| {
+        let field_str = ident.to_string();
+        quote! {
+            #ident: {
+                let v = items.get(#i).cloned().unwrap_or_else(|| <#ty as ssv::SsvType>::empty().to_value());
+                <#ty as ssv::SsvType>::from_value(v)
+                    .map_err(|e| e.with_field(#field_str))?
+            }
+        }
+    });
+
+    let empty_entries = fields.iter().map(|(ident, ty, _)| {
+        quote! { #ident: <#ty as ssv::SsvType>::empty() }
+    });
+
+    let expanded = quote! {
+        impl ssv::SsvType for #name {
+            fn ssv_type() -> ssv::FieldType {
+                ssv::FieldType::NamedTuple(vec![ #( #named_type_entries, )* ])
+            }
+            fn to_value(&self) -> ssv::Value {
+                ssv::Value::NamedTuple(vec![ #( #to_value_entries, )* ])
+            }
+            fn from_value(v: ssv::Value) -> Result<Self, ssv::Error> {
+                match v {
+                    ssv::Value::NamedTuple(named) => Ok(#name { #( #from_named, )* }),
+                    ssv::Value::Tuple(items) => {
+                        if items.len() > #field_count {
+                            return Err(ssv::Error::ConversionError {
+                                field: String::new(),
+                                value: format!("tuple of {} elements", items.len()),
+                                expected: format!("named tuple of {} fields", #field_count),
+                            });
+                        }
+                        Ok(#name { #( #from_positional, )* })
+                    }
+                    other => Err(ssv::Error::ConversionError {
+                        field: String::new(),
+                        value: format!("{:?}", other),
+                        expected: "named tuple".into(),
+                    }),
+                }
+            }
+            fn empty() -> Self {
+                #name { #( #empty_entries, )* }
+            }
+        }
+    };
+
+    expanded.into()
+}
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 fn named_fields(input: &DeriveInput, derive_name: &str) -> Vec<(Ident, syn::Type, Option<String>)> {

@@ -25,6 +25,7 @@ pub enum FieldType {
     Bool,
     List(Box<FieldType>),
     Tuple(Vec<FieldType>),
+    NamedTuple(Vec<(String, FieldType)>),
     /// A numeric type with an optional inclusive min/max range.
     /// The inner `FieldType` must be a numeric primitive.
     /// Bounds are stored as raw strings and parsed at coerce time.
@@ -55,6 +56,7 @@ pub enum Value {
     Bool(bool),
     List(Vec<Value>),
     Tuple(Vec<Value>),
+    NamedTuple(Vec<(String, Value)>),
     /// A null value, produced when `config.null_char` is set and the cell
     /// contains exactly that character.  Only valid for `FieldType::Nullable` fields.
     Null,
@@ -236,6 +238,17 @@ impl Value {
             }),
         }
     }
+
+    pub fn as_named_tuple(&self) -> Result<&[(String, Value)], Error> {
+        match self {
+            Value::NamedTuple(v) => Ok(v.as_slice()),
+            other => Err(Error::ConversionError {
+                field: String::new(),
+                value: format!("{:?}", other),
+                expected: "named tuple".into(),
+            }),
+        }
+    }
 }
 
 /// Validate that range bound strings are parseable for the given numeric base type.
@@ -324,12 +337,11 @@ pub fn parse_type_with_aliases(
     parse_type_inner(s, aliases)
 }
 
-/// Strip an optional field-alias prefix (`identifier:`) from a tuple element.
-/// e.g. `"father:[string, string]"` → `"[string, string]"`, `"int"` → `"int"`.
-fn strip_field_alias(s: &str) -> &str {
+/// Extract an optional field-alias prefix from a tuple element.
+/// Returns `(Some(name), rest)` if an alias was found, or `(None, s)` otherwise.
+fn extract_field_alias(s: &str) -> (Option<&str>, &str) {
     let mut chars = s.char_indices().peekable();
     let mut end = 0usize;
-    // Consume identifier characters.
     while let Some((i, c)) = chars.peek() {
         if c.is_alphanumeric() || *c == '_' {
             end = i + c.len_utf8();
@@ -338,15 +350,14 @@ fn strip_field_alias(s: &str) -> &str {
             break;
         }
     }
-    // An identifier followed immediately by ':' means there is an alias.
     if end > 0 {
         if let Some((i, ':')) = chars.next() {
             if i == end {
-                return &s[end + 1..];
+                return (Some(&s[..end]), &s[end + 1..]);
             }
         }
     }
-    s
+    (None, s)
 }
 
 fn validate_brackets(s: &str) -> Result<(), Error> {
@@ -400,13 +411,21 @@ fn parse_type_inner(s: &str, aliases: &[(String, FieldType)]) -> Result<FieldTyp
             return Err(Error::InvalidHeader("empty tuple '[]' is not valid".into()));
         }
         let parts = split_tuple_parts(inner);
-        let types = parts
-            .iter()
-            .map(|p| {
-                let p_stripped = strip_field_alias(p.trim());
-                parse_type_inner(p_stripped.trim(), aliases)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let mut names: Vec<Option<&str>> = Vec::new();
+        let mut types: Vec<FieldType> = Vec::new();
+        for p in &parts {
+            let (name, rest) = extract_field_alias(p.trim());
+            names.push(name);
+            types.push(parse_type_inner(rest.trim(), aliases)?);
+        }
+        if names.iter().any(|n| n.is_some()) {
+            let named = names
+                .into_iter()
+                .zip(types)
+                .map(|(n, t)| (n.unwrap_or("").to_string(), t))
+                .collect();
+            return Ok(FieldType::NamedTuple(named));
+        }
         return Ok(FieldType::Tuple(types));
     }
 
@@ -810,6 +829,33 @@ pub fn coerce(
                 .collect::<Result<Vec<_>, _>>()
                 .map(Value::Tuple)
         }
+        FieldType::NamedTuple(named_types) => {
+            if depth >= delimiters.len() {
+                return Err(Error::NotEnoughDelimiters {
+                    depth,
+                    available: delimiters.len(),
+                });
+            }
+            let parts = split_on(raw.trim(), delimiters[depth], config);
+            let parts = strip_trailing_empty_strs(&parts);
+            if parts.len() > named_types.len() {
+                return Err(Error::ConversionError {
+                    field: field_name.to_string(),
+                    value: raw.trim().to_string(),
+                    expected: format!("tuple of {} elements", named_types.len()),
+                });
+            }
+            named_types
+                .iter()
+                .enumerate()
+                .map(|(i, (name, ty))| {
+                    let raw = parts.get(i).copied().unwrap_or("");
+                    let v = coerce(raw.trim(), field_name, ty, config, depth + 1)?;
+                    Ok((name.clone(), v))
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(Value::NamedTuple)
+        }
         // These are all handled at the top of `coerce` before this match is reached.
         FieldType::Ranged(..) => unreachable!("Ranged handled above"),
         FieldType::StringEnum(..) => unreachable!("StringEnum handled above"),
@@ -1175,6 +1221,9 @@ fn zero_value(ty: &FieldType) -> Value {
         FieldType::Bool => Value::Bool(false),
         FieldType::List(_) => Value::List(vec![]),
         FieldType::Tuple(types) => Value::Tuple(types.iter().map(zero_value).collect()),
+        FieldType::NamedTuple(named) => Value::NamedTuple(
+            named.iter().map(|(n, t)| (n.clone(), zero_value(t))).collect(),
+        ),
         FieldType::Ranged(base_ty, ..) => zero_value(base_ty),
         // Nullable fields use their inner type's zero value when no null_char is present.
         FieldType::Nullable(inner) => zero_value(inner),

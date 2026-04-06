@@ -394,24 +394,24 @@ macro_rules! impl_ssv_tuple {
                 Value::Tuple(vec![$(self.$idx.to_value()),+])
             }
             fn from_value(v: Value) -> Result<Self, Error> {
-                match v {
-                    Value::Tuple(items) => {
-                        if items.len() != $count {
-                            return Err(Error::ConversionError {
-                                field: String::new(),
-                                value: format!("tuple of {} elements", items.len()),
-                                expected: format!("tuple of {} elements", $count),
-                            });
-                        }
-                        let mut it = items.into_iter();
-                        Ok(( $( $T::from_value(it.next().unwrap())?, )+ ))
-                    }
-                    other => Err(Error::ConversionError {
+                let items: Vec<Value> = match v {
+                    Value::Tuple(items) => items,
+                    Value::NamedTuple(named) => named.into_iter().map(|(_, v)| v).collect(),
+                    other => return Err(Error::ConversionError {
                         field: String::new(),
                         value: format!("{:?}", other),
                         expected: format!("tuple of {} elements", $count),
                     }),
+                };
+                if items.len() != $count {
+                    return Err(Error::ConversionError {
+                        field: String::new(),
+                        value: format!("tuple of {} elements", items.len()),
+                        expected: format!("tuple of {} elements", $count),
+                    });
                 }
+                let mut it = items.into_iter();
+                Ok(( $( $T::from_value(it.next().unwrap())?, )+ ))
             }
             fn empty() -> Self { ($($T::empty(),)+) }
         }

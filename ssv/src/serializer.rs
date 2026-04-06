@@ -88,6 +88,20 @@ fn type_to_str(ty: &FieldType) -> String {
             let inner = elems.iter().map(type_to_str).collect::<Vec<_>>().join(", ");
             format!("[{}]", inner)
         }
+        FieldType::NamedTuple(named) => {
+            let inner = named
+                .iter()
+                .map(|(n, t)| {
+                    if n.is_empty() {
+                        type_to_str(t)
+                    } else {
+                        format!("{}:{}", n, type_to_str(t))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("[{}]", inner)
+        }
         FieldType::Ranged(base_ty, min_str, max_str) => {
             let base = type_to_str(base_ty);
             let lo = min_str.as_deref().unwrap_or("");
@@ -136,6 +150,14 @@ fn value_to_str(v: &Value, config: &Config, depth: usize) -> String {
             items
                 .iter()
                 .map(|item| value_to_str(item, config, depth + 1))
+                .collect::<Vec<_>>()
+                .join(&sep)
+        }
+        Value::NamedTuple(items) => {
+            let sep = delimiters[depth].to_string();
+            items
+                .iter()
+                .map(|(_, v)| value_to_str(v, config, depth + 1))
                 .collect::<Vec<_>>()
                 .join(&sep)
         }

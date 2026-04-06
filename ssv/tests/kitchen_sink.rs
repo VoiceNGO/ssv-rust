@@ -1,4 +1,4 @@
-use ssv::{from_str, to_string, Config, Error, FromRow, ToRow};
+use ssv::{from_str, to_string, Config, Error, FromRow, SsvType, ToRow};
 
 // ── Test structs ──────────────────────────────────────────────────────────────
 
@@ -870,4 +870,57 @@ fn ssv_range_attr_open_ended() {
         matches!(ft, ssv::FieldType::Ranged(_, None, Some(_))),
         "expected Ranged with max only, got {ft:?}"
     );
+}
+
+// ── Named tuple / SsvType derive ─────────────────────────────────────────────
+
+#[derive(Debug, Clone, PartialEq, ssv::SsvType)]
+struct Name {
+    first: String,
+    last: String,
+}
+
+#[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+struct Family {
+    father: Name,
+    mother: Name,
+}
+
+#[test]
+fn named_tuple_parse() {
+    let src = "father:[first:string, last:string] | mother:[first:string, last:string]\nRob;Petrie | Laura;Petrie\n";
+    let (rows, _): (Vec<Family>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].father.first, "Rob");
+    assert_eq!(rows[0].father.last, "Petrie");
+    assert_eq!(rows[0].mother.first, "Laura");
+    assert_eq!(rows[0].mother.last, "Petrie");
+}
+
+#[test]
+fn named_tuple_round_trip() {
+    let src = "father:[first:string, last:string] | mother:[first:string, last:string]\nRob;Petrie | Laura;Petrie\n";
+    let (rows, config): (Vec<Family>, _) = from_str(src).unwrap();
+    let out = to_string(&(rows.clone(), config)).unwrap();
+    let (rows2, _): (Vec<Family>, _) = from_str(&out).unwrap();
+    assert_eq!(rows, rows2);
+}
+
+#[test]
+fn named_tuple_positional_fallback() {
+    // Anonymous tuple (String, String) should work with a named SSV field
+    #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
+    struct AnonRow {
+        father: (String, String),
+    }
+    let src = "father:[first:string, last:string]\nRob;Petrie\n";
+    let (rows, _): (Vec<AnonRow>, _) = from_str(src).unwrap();
+    assert_eq!(rows[0].father, ("Rob".into(), "Petrie".into()));
+}
+
+#[test]
+fn named_tuple_ssv_type_header() {
+    assert!(matches!(
+        <Name as SsvType>::ssv_type(),
+        ssv::FieldType::NamedTuple(_)
+    ));
 }

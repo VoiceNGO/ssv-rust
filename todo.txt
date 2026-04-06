@@ -54,11 +54,10 @@ FIELD FEATURES
 [x] Nullable fields: type? suffix
 [x] NULL parser comment: #! NULL _ (set null character)
 [x] Field aliases in nested types: [father:[string,string], mother:[string,string]]
-[ ] Named tuple → HashMap mapping: a tuple with field aliases (e.g. [father:string, mother:string])
-    should be deserializable as a HashMap<String, Value> (or similar) in Rust, not just Vec/tuple.
-    Currently aliases are stripped and the result is an anonymous Tuple(Vec<Value>).
-    Need to decide: new FieldType variant? new Value variant? how does FromRow/SsvType interact?
-    Clarify before implementing.
+[x] Named tuple → struct mapping via #[derive(SsvType)]: a tuple with field aliases
+    (e.g. [father:string, mother:string]) maps to a struct deriving SsvType.
+    FieldType::NamedTuple and Value::NamedTuple added. Anonymous Rust tuples still
+    work positionally against named SSV fields.
 
 PARSER COMMENTS (#! syntax)
 ----------------------------
@@ -66,7 +65,7 @@ PARSER COMMENTS (#! syntax)
 [x] #! TYPE alias = [T1, T2]   — type aliases
 [ ] #! TYPE alias = /regex/    — custom regex types -- Ask for clarification before implementing this task
 [ ] #! TABLE name              — named tables / multiple tables in one file -- Ask for clarification before implementing this task
-[ ] ISOLATED_TABLES            — reset all settings between tables
+[ ] ISOLATED_TABLES            — reset all settings between tables -- Multiple tables need to exist first
 [x] ESCAPE_CHARACTER X         — custom escape character (currently hardcoded \)
 [x] DISABLE-MARKDOWN-SUPPORT
 
@@ -82,6 +81,7 @@ API / MISC
     - Comments within a table's data should be tied to a row #
     - When serializing, dump all header before writing the table itself, and add inline comments where appropriate
     - Edge case: If rows are deleted, comments can shift.  This is fine, and viewed as the user's responsibility to address.  If any inline comments are "left over", echo them at the end
+    - Requires multiple table support first
 [x] Error variants from README not yet confirmed present:
     - InvalidHeader, UnknownType, ConversionError, UnescapedDelimiter,
       UnknownEscapeSequence, NotEnoughDelimiters, TooManyFields, Io
