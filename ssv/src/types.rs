@@ -51,7 +51,7 @@ pub enum Value {
     Int32(i32),
     Int64(i64),
     Int128(i128),
-    UInt(usize), // 'usize' is the default 'uint' in Rust
+    UInt(u32),
     UInt8(u8),
     UInt16(u16),
     UInt64(u64),
@@ -134,7 +134,7 @@ impl Value {
         }
     }
 
-    pub fn as_uint(&self) -> Result<usize, Error> {
+    pub fn as_uint(&self) -> Result<u32, Error> {
         match self {
             Value::UInt(n) => Ok(*n),
             other => Err(Error::ConversionError {
@@ -760,7 +760,7 @@ pub fn coerce(
             check_no_remaining_delimiters(raw, field_name, remaining, config)?;
             let s = unescape(raw, config)?;
             let n = parse_unsigned_int(&preprocess_numeric(&s, config), config, field_name, raw.trim(), "uint")?;
-            usize::try_from(n).map(Value::UInt).map_err(|_| Error::ConversionError {
+            u32::try_from(n).map(Value::UInt).map_err(|_| Error::ConversionError {
                     field: field_name.to_string(),
                     value: raw.trim().to_string(),
                     expected: "uint".into(),
@@ -1034,7 +1034,7 @@ fn check_numeric_range(
                 }
             }
         }
-        Value::UInt(v) => check_unsigned!(*v, usize, "uint"),
+        Value::UInt(v) => check_unsigned!(*v, u32, "uint"),
         Value::UInt8(v) => check_unsigned!(*v, u8, "uint8"),
         Value::UInt16(v) => check_unsigned!(*v, u16, "uint16"),
         Value::UInt64(v) => check_unsigned!(*v, u64, "uint64"),

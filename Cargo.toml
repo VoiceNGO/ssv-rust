@@ -1,6 +1,9 @@
 [workspace]
-members = [
-    "ssv",
-    "ssv_derive",
-]
+members = ["ssv", "ssv_derive"]
 resolver = "2"
+
+[workspace.package]
+repository = "https://github.com/voicenpo/ssv-rust"
+license = "MIT OR Apache-2.0 OR 0BSD"
+edition = "2024"
+rust-version = "1.85"                               # MSRV

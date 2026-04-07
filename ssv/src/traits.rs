@@ -203,7 +203,7 @@ impl SsvType for i128 {
     }
 }
 
-impl SsvType for usize {
+impl SsvType for u32 {
     fn ssv_type() -> FieldType {
         FieldType::UInt
     }

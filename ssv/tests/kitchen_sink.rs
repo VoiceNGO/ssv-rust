@@ -531,7 +531,7 @@ struct ExtendedInts {
 
 #[derive(Debug, Clone, PartialEq, FromRow, ToRow)]
 struct ExtendedUInts {
-    a: usize,
+    a: u32,
     b: u8,
     c: u16,
     d: u64,
