@@ -418,10 +418,22 @@ macro_rules! impl_ssv_tuple {
     }
 }
 
-impl_ssv_tuple!(2; A => 0, B => 1);
-impl_ssv_tuple!(3; A => 0, B => 1, C => 2);
-impl_ssv_tuple!(4; A => 0, B => 1, C => 2, D => 3);
-impl_ssv_tuple!(5; A => 0, B => 1, C => 2, D => 3, E => 4);
-impl_ssv_tuple!(6; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5);
-impl_ssv_tuple!(7; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6);
-impl_ssv_tuple!(8; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7);
+impl_ssv_tuple!(2;  A => 0, B => 1);
+impl_ssv_tuple!(3;  A => 0, B => 1, C => 2);
+impl_ssv_tuple!(4;  A => 0, B => 1, C => 2, D => 3);
+impl_ssv_tuple!(5;  A => 0, B => 1, C => 2, D => 3, E => 4);
+impl_ssv_tuple!(6;  A => 0, B => 1, C => 2, D => 3, E => 4, F => 5);
+impl_ssv_tuple!(7;  A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6);
+impl_ssv_tuple!(8;  A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7);
+impl_ssv_tuple!(9;  A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8);
+impl_ssv_tuple!(10; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9);
+impl_ssv_tuple!(11; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10);
+impl_ssv_tuple!(12; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11);
+impl_ssv_tuple!(13; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12);
+impl_ssv_tuple!(14; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13);
+impl_ssv_tuple!(15; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14);
+impl_ssv_tuple!(16; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14, P => 15);
+impl_ssv_tuple!(17; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14, P => 15, Q => 16);
+impl_ssv_tuple!(18; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14, P => 15, Q => 16, R => 17);
+impl_ssv_tuple!(19; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14, P => 15, Q => 16, R => 17, S => 18);
+impl_ssv_tuple!(20; A => 0, B => 1, C => 2, D => 3, E => 4, F => 5, G => 6, H => 7, I => 8, J => 9, K => 10, L => 11, M => 12, N => 13, O => 14, P => 15, Q => 16, R => 17, S => 18, T => 19);
